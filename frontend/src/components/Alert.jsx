@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 
-function Alert({ message = "", type = "error", onClose, duration = 5000 }) {
+// autoDismiss={false} keeps the alert until the user closes it (WCAG 2.2.1); default unchanged.
+function Alert({ message = "", type = "error", onClose, duration = 5000, autoDismiss = true }) {
 
     const colors = {
         success: "bg-green-100 text-green-700 border-green-400",
@@ -8,13 +9,13 @@ function Alert({ message = "", type = "error", onClose, duration = 5000 }) {
     };
 
     useEffect(() => {
-        if (!message.length) return ;
+        if (!message.length || !autoDismiss) return ;
         const timer = setTimeout(() => {
             onClose();
         }, duration);
 
         return () => clearTimeout(timer);
-    }, [onClose, duration, message.length]);
+    }, [onClose, duration, message.length, autoDismiss]);
 
     return (
         <div

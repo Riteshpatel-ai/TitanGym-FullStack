@@ -10,6 +10,7 @@ import SearchResults from "./pages/SearchResults";
 import CheckOut from "./pages/CheckOut";
 import CheckOutResultPage from "./pages/CheckOutResultPage";
 import Home from "./pages/Home";
+import Wishlist from "./pages/Wishlist";
 
 function App() {
     return (
@@ -30,6 +31,7 @@ function App() {
                     <Route path="/products" element={<PrivateRoute><ProductList /></PrivateRoute>} />
                     <Route path="/product/:id" element={<PrivateRoute><ProductDetailPage /></PrivateRoute>} />
                     <Route path="/cart" element={<PrivateRoute><Cart /></PrivateRoute>} />
+                    <Route path="/wishlist" element={<PrivateRoute><Wishlist /></PrivateRoute>} />
                     <Route path="/search" element={<PrivateRoute><SearchResults /></PrivateRoute>} />
                     <Route path="/success" element={<PrivateRoute><CheckOutResultPage success={true} /></PrivateRoute>} />
                     <Route path="/cancel" element={<PrivateRoute><CheckOutResultPage success={false} /></PrivateRoute>} />

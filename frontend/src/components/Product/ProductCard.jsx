@@ -1,11 +1,12 @@
 import {Link} from "react-router-dom";
 import AddToCartControls from "../Cart/AddToCartControls";
 import { formatINR } from "../../currency";
+import WishlistHeartButton from "../Wishlist/WishlistHeartButton";
 
 function ProductCard({ id, img, description, name, price }) {
     const src = "https://images.unsplash.com/photo-1599481238640-4c1288750d7a?ixlib=rb-4.0.3&ixid=MnwxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8&auto=format&fit=crop&w=2664&q=80";
     return (
-        <div className="group rounded-2xl overflow-hidden bg-white dark:bg-gray-800
+        <div className="group relative rounded-2xl overflow-hidden bg-white dark:bg-gray-800
                 shadow-md hover:shadow-lg dark:hover:shadow-white/10
                 transition duration-300 ease-in-out">
             <Link to={`/product/${id}`} className="block max-w-sm mx-auto">
@@ -19,6 +20,10 @@ function ProductCard({ id, img, description, name, price }) {
                 </div>
 
             </Link>
+            <WishlistHeartButton
+                product={{ id, name, description, price, imageUrl: img }}
+                className="absolute top-3 right-3 z-10"
+            />
             <div className="p-4 sm:p-6">
                 <p className="text-sm font-medium text-gray-500 dark:text-gray-400">{formatINR(price)}</p>
                 <h2 className="text-lg font-bold text-gray-800 dark:text-white mt-1">{name}</h2>

@@ -6,6 +6,7 @@ import com.titangym.ecommerce.mapper.ProductMapper;
 import com.titangym.ecommerce.model.ProductEntity;
 import com.titangym.ecommerce.repository.CartItemRepository;
 import com.titangym.ecommerce.repository.ProductRepository;
+import com.titangym.ecommerce.repository.WishlistItemRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
@@ -19,7 +20,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 
 @Service
 public class ProductService {
@@ -34,6 +34,11 @@ public class ProductService {
     private final CartItemRepository cartItemRepository;
 
     /**
+     * Wishlist item repository (cleaned up when a product is deleted)
+     */
+    private final WishlistItemRepository wishlistItemRepository;
+
+    /**
      * Product Mapper
      */
     private final ProductMapper productMapper;
@@ -42,9 +47,11 @@ public class ProductService {
      * Constructor
      */
     @Autowired
-    public ProductService(ProductRepository productRepository, CartItemRepository cartItemRepository, ProductMapper productMapper) {
+    public ProductService(ProductRepository productRepository, CartItemRepository cartItemRepository,
+                          WishlistItemRepository wishlistItemRepository, ProductMapper productMapper) {
         this.productRepository = productRepository;
         this.cartItemRepository = cartItemRepository;
+        this.wishlistItemRepository = wishlistItemRepository;
         this.productMapper = productMapper;
     }
 
@@ -120,6 +127,8 @@ public class ProductService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
         // Check if the product is in any cart
         cartItemRepository.deleteByProductId(id);
+        // Remove the product from every wishlist
+        wishlistItemRepository.deleteByProductId(id);
 
         productRepository.delete(existing);
 
@@ -144,10 +153,7 @@ public class ProductService {
          * Convert a price to INR using a fixed exchange rate
          */
         private BigDecimal convertToINR(BigDecimal amount) {
-            if (amount == null) return null;
-            // Fixed exchange rate: 1 USD = 83 INR
-            BigDecimal rate = BigDecimal.valueOf(83);
-            return amount.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+            return PriceConverter.toINR(amount);
         }
 
 }

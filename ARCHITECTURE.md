@@ -122,7 +122,7 @@ Passwords are BCrypt-hashed. Login creates a stateless JWT whose subject is the 
 | `GET` | `/api/v1/products/{id}` | Read one gym-relevant product |
 | `POST` | `/api/v1/products` | Create a product |
 | `PUT` | `/api/v1/products/{id}` | Update a product |
-| `DELETE` | `/api/v1/products/{id}` | Delete a product and remove its cart references |
+| `DELETE` | `/api/v1/products/{id}` | Delete a product and remove its cart and wishlist references |
 
 The list response is an object with `products`, `currentPage`, `totalItems`, and `totalPages`. `GymCatalogPolicy` determines relevance by searching product name, description, and category for gym/fitness keywords. It also ranks recommendations by matching query tokens.
 
@@ -136,6 +136,16 @@ The list response is an object with `products`, `currentPage`, `totalItems`, and
 | `DELETE` | `/api/v1/cart/{cartItemId}` | Delete a cart item |
 
 Cart ownership is checked in `CartService`. Quantities are clamped to at least one and checked against product stock. Cart responses contain the cart item and mapped product data used by the frontend subtotal calculation.
+
+### Wishlist
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/wishlist` | List the authenticated user’s wishlist, newest first: `[{ productId, addedAt, product }]` |
+| `PUT` | `/api/v1/wishlist/{productId}` | Save a product (idempotent); `200` with the item, `404 {"error":"Product not found"}` for an unknown or non-gym product |
+| `DELETE` | `/api/v1/wishlist/{productId}` | Remove a product; `204`, also when it was not saved |
+
+The user id always comes from the JWT principal. A unique constraint on (`user_id`, `product_id`) keeps one row per product; a concurrent duplicate save returns the existing row. Prices are converted to INR like the catalog.
 
 ### Coach AI
 
@@ -187,6 +197,13 @@ cart_items
   user_id -> users
   product_id -> products
   quantity
+
+wishlist_items
+  id (identity primary key)
+  user_id -> users (on delete cascade)
+  product_id -> products (on delete cascade, indexed)
+  created_at
+  unique (user_id, product_id)
 ```
 
 There are no checked-in Flyway/Liquibase migrations. The schema is inferred and maintained by Hibernate at startup, so production schema changes should be handled carefully before changing `ddl-auto`.

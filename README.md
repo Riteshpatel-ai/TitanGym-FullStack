@@ -11,6 +11,7 @@ TitanGym is a full-stack shopping application for fitness products such as stren
 - Gym-product catalog with search, filtering, sorting, and pagination
 - Product details and responsive product cards
 - Per-user shopping cart with quantity and stock validation
+- Per-user wishlist: save products with the heart, see them on My Wishlist (newest first), count in the navbar
 - Coach AI assistant for catalog-aware fitness product recommendations
 - Optional Groq-compatible AI integration with a local fallback response
 - Razorpay order creation for INR checkout
@@ -164,6 +165,7 @@ cd backend
 | Authentication | `/api/v1/auth/register`, `/api/v1/auth/login` |
 | Products | `/api/v1/products`, `/api/v1/products/{id}` |
 | Cart | `/api/v1/cart`, `/api/v1/cart/add`, `/api/v1/cart/{cartItemId}` |
+| Wishlist | `/api/v1/wishlist`, `/api/v1/wishlist/{productId}` |
 | Coach AI | `/api/v1/coach/chat` |
 | Razorpay | `/api/v1/payment/create-order` |
 | Stripe | `/api/v1/stripe/create-checkout-session` |

@@ -2,12 +2,16 @@ import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import SearchBar from "./SearchBar";
 import CartPopup from "./Cart/CartPopup";
+import { FaRegHeart } from "react-icons/fa";
+import { useWishlist } from "../context/WishlistContext";
 
 function Navbar() {
     const [isDarkMode, setIsDarkMode] = useState(false);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
     const [isCartOpen, setIsCartOpen] = useState(false);
+    const { count: wishlistCount } = useWishlist();
+    const wishlistLabel = wishlistCount === 1 ? "Wishlist, 1 saved product" : `Wishlist, ${wishlistCount} saved products`;
 
 
     useEffect(() => {
@@ -100,6 +104,24 @@ function Navbar() {
                         <Link to="/coach-ai" className="font-semibold text-lime-700 hover:text-lime-600 dark:text-lime-400 dark:hover:text-lime-300">
                             Coach AI
                         </Link>
+                        <Link
+                            to="/wishlist"
+                            aria-label={wishlistLabel}
+                            className="relative inline-flex items-center gap-1.5 rounded text-gray-800 dark:text-white hover:text-blue-600 hover:dark:text-blue-400
+                                focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900"
+                        >
+                            <FaRegHeart aria-hidden="true" className="w-5 h-5" />
+                            <span className="hidden lg:inline">Wishlist</span>
+                            {wishlistCount > 0 && (
+                                <span
+                                    aria-hidden="true"
+                                    className="min-w-[1.25rem] h-5 px-1 rounded-full bg-blue-600 text-white text-xs font-semibold
+                                        inline-flex items-center justify-center tabular-nums"
+                                >
+                                    {wishlistCount}
+                                </span>
+                            )}
+                        </Link>
                         <button
                             onClick={toggleDarkMode}
                             className="w-6 h-6 text-gray-800 dark:text-white hover:text-blue-600 hover:dark:text-blue-400"
@@ -146,6 +168,24 @@ function Navbar() {
                             className="text-lg text-gray-800 dark:text-white hover:text-blue-600 hover:dark:text-blue-400"
                         >
                             Products
+                        </Link>
+                        <Link
+                            to="/wishlist"
+                            onClick={() => setIsMobileMenuOpen(false)}
+                            aria-label={wishlistLabel}
+                            className="text-lg text-gray-800 dark:text-white flex items-center space-x-2 hover:text-blue-600 hover:dark:text-blue-400"
+                        >
+                            <FaRegHeart aria-hidden="true" className="w-5 h-5" />
+                            <span>Wishlist</span>
+                            {wishlistCount > 0 && (
+                                <span
+                                    aria-hidden="true"
+                                    className="min-w-[1.25rem] h-5 px-1 rounded-full bg-blue-600 text-white text-xs font-semibold
+                                        inline-flex items-center justify-center tabular-nums"
+                                >
+                                    {wishlistCount}
+                                </span>
+                            )}
                         </Link>
                         <button
                             onClick={() => {

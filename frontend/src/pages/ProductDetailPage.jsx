@@ -4,6 +4,7 @@ import axios from "../api/axios";
 import Spinner from "../components/Spinner";
 import AddToCartControls from "../components/Cart/AddToCartControls";
 import { formatINR } from "../currency";
+import WishlistHeartButton from "../components/Wishlist/WishlistHeartButton";
 
 function ProductDetailPage() {
 
@@ -73,8 +74,9 @@ function ProductDetailPage() {
                             <span className="title-font font-medium text-2xl text-gray-900 dark:text-white">
                                 {formatINR(price)}
                             </span>
-                          <div>
+                          <div className="flex items-center gap-3">
                           <AddToCartControls id={product.id}/>
+                          {product.id != null && <WishlistHeartButton product={product} />}
                           </div>
                       </div>
 

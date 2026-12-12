@@ -1,6 +1,16 @@
-import {createContext, useContext, useEffect, useState} from "react";
+import {createContext, useCallback, useContext, useEffect, useState} from "react";
 import axios from "../api/axios";
 import {useAuth} from "./AuthContext";
+import Alert from "../components/Alert";
+
+// Show the app's own 4xx message (e.g. "Not enough product in stock"); otherwise the fallback text.
+function cartErrorMessage(error, fallback) {
+    const status = error?.response?.status;
+    const data = error?.response?.data;
+    if (status === 401 || status === 403) return "Your session has expired. Please sign in again.";
+    if (status >= 400 && status < 500 && typeof data?.error === "string" && data.status === undefined) return data.error;
+    return fallback;
+}
 
 const CartContext = createContext();
 
@@ -40,10 +50,15 @@ export const CartProvider = ({ children }) => {
                         "Content-Type": "application/json",
                     },
                 })
-                setCartItems((prevItems) => [...prevItems, response.data]);
+                const saved = response.data;
+                setCartItems((prevItems) => prevItems.some(item => item.id === saved.id)
+                    ? prevItems.map(item => item.id === saved.id ? saved : item)
+                    : [...prevItems, saved]);
+                return true;
             }
             catch (error) {
-                setError("Failed to add item to cart. Please try again later.");
+                setError(cartErrorMessage(error, "Failed to add item to cart. Please try again later."));
+                return false;
             }
         }
 
@@ -56,9 +71,11 @@ export const CartProvider = ({ children }) => {
                     },
                 });
                 setCartItems((prevItems) => prevItems.filter(item => item.id !== id));
+                return true;
             }
             catch (error) {
-                setError("Failed to remove item from cart. Please try again later.");
+                setError(cartErrorMessage(error, "Failed to remove item from cart. Please try again later."));
+                return false;
             }
         }
 
@@ -75,11 +92,15 @@ export const CartProvider = ({ children }) => {
                         item.id === id ? { ...item, quantity } : item
                     )
                 );
+                return true;
             }
             catch (error) {
-                setError("Failed to update item quantity. Please try again later.");
+                setError(cartErrorMessage(error, "Failed to update item quantity. Please try again later."));
+                return false;
             }
         }
+
+        const clearError = useCallback(() => setError(null), []);
 
         const subTotal = cartItems.reduce((total, item) => total + item.product.price * item.quantity, 0).toFixed(2);
 
@@ -97,8 +118,10 @@ export const CartProvider = ({ children }) => {
             subTotal,
             addCartItem,
             removeCartItem,
-            updateCartItemQuantity
+            updateCartItemQuantity,
+            clearError
         }}>
+            {error && <Alert message={error} onClose={clearError} />}
             {children}
         </CartContext.Provider>
     );

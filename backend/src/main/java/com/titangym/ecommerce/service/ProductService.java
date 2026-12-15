@@ -1,11 +1,15 @@
 package com.titangym.ecommerce.service;
 
+import com.titangym.ecommerce.dto.ProductDTO.CategoryCountDTO;
 import com.titangym.ecommerce.dto.ProductDTO.ProductRequestDTO;
 import com.titangym.ecommerce.dto.ProductDTO.ProductResponseDTO;
+import com.titangym.ecommerce.exception.BadRequestException;
 import com.titangym.ecommerce.mapper.ProductMapper;
 import com.titangym.ecommerce.model.ProductEntity;
 import com.titangym.ecommerce.repository.CartItemRepository;
 import com.titangym.ecommerce.repository.ProductRepository;
+import com.titangym.ecommerce.repository.ProductReviewRepository;
+import com.titangym.ecommerce.repository.WishlistItemRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -36,34 +40,44 @@ public class ProductService {
      */
     private final ProductMapper productMapper;
 
+    private final ProductEnricher productEnricher;
+    private final WishlistItemRepository wishlistItemRepository;
+    private final ProductReviewRepository productReviewRepository;
+
+    private static final int MAX_PAGE_SIZE = 100;
+
     /**
      * Constructor
      */
     @Autowired
-    public ProductService(ProductRepository productRepository, CartItemRepository cartItemRepository, ProductMapper productMapper) {
+    public ProductService(ProductRepository productRepository, CartItemRepository cartItemRepository, ProductMapper productMapper,
+                          ProductEnricher productEnricher, WishlistItemRepository wishlistItemRepository,
+                          ProductReviewRepository productReviewRepository) {
         this.productRepository = productRepository;
         this.cartItemRepository = cartItemRepository;
         this.productMapper = productMapper;
+        this.productEnricher = productEnricher;
+        this.wishlistItemRepository = wishlistItemRepository;
+        this.productReviewRepository = productReviewRepository;
     }
 
     /**
-     * Get all products
+     * One page of products matching the filter, each with rating, review count and the caller's wishlist flag.
+     *
+     * @param userId the caller (for {@code wishlisted}); may be null
      */
-    public Map<String, Object> getAllProducts(int page, int size, String search) {
-        // Convert ProductEntity to ProductResponseDTO
-        Pageable pageable = PageRequest.of(page, size);
-        Page<ProductEntity> products;
-        if (search.isEmpty()) {
-            products = productRepository.findAll(pageable);
+    @Transactional(readOnly = true)
+    public Map<String, Object> getAllProducts(int page, int size, ProductFilter filter, Long userId) {
+        if (page < 0) {
+            throw new BadRequestException("page must be 0 or more.");
         }
-        else {
-            products = productRepository.
-                    findByNameContainingIgnoreCaseOrDescriptionContainingIgnoreCaseOrCategoryContainingIgnoreCase(
-                            search, search, search, pageable);
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new BadRequestException("size must be between 1 and " + MAX_PAGE_SIZE + ".");
         }
+        Pageable pageable = PageRequest.of(page, size, filter.sort().sort());
+        Page<ProductEntity> products = productRepository.findAll(ProductSpecifications.matching(filter), pageable);
 
-
-        List<ProductResponseDTO> productResponseDTO =  products.getContent().stream().map(productMapper::mapToDTO).toList();
+        List<ProductResponseDTO> productResponseDTO = toDtos(products.getContent(), userId);
         Map<String, Object> response = new HashMap<>();
         response.put("products", productResponseDTO);
         response.put("currentPage", products.getNumber());
@@ -73,12 +87,18 @@ public class ProductService {
         return response;
     }
 
+    /** Distinct categories with product counts, sorted by category. */
+    @Transactional(readOnly = true)
+    public List<CategoryCountDTO> getCategories() {
+        return productRepository.countByCategory();
+    }
+
     /**
      * Add a product
      */
     public ProductResponseDTO addProduct(ProductRequestDTO product) {
         // Convert ProductRequestDTO to ProductEntity
-        return productMapper.mapToDTO(productRepository.save(productMapper.mapToEntity(product)));
+        return toDtos(List.of(productRepository.save(productMapper.mapToEntity(product))), null).get(0);
     }
 
     /**
@@ -96,7 +116,7 @@ public class ProductService {
         existing.setQuantity(product.getQuantity());
         existing.setCategory(product.getCategory());
         existing.setImageUrl(product.getImageUrl());
-        return productMapper.mapToDTO(productRepository.save(existing));
+        return toDtos(List.of(productRepository.save(existing)), null).get(0);
     }
 
     /**
@@ -109,6 +129,8 @@ public class ProductService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
         // Check if the product is in any cart
         cartItemRepository.deleteByProductId(id);
+        wishlistItemRepository.deleteAllByProductId(id);
+        productReviewRepository.deleteAllByProductId(id);
 
         productRepository.delete(existing);
 
@@ -117,11 +139,18 @@ public class ProductService {
     /**
      * Get a product by id
      */
-    public ProductResponseDTO getProductById(Long id) {
+    @Transactional(readOnly = true)
+    public ProductResponseDTO getProductById(Long id, Long userId) {
         // Check if the product exists
         ProductEntity existing = productRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
-        return productMapper.mapToDTO(existing);
+        return toDtos(List.of(existing), userId).get(0);
+    }
+
+    private List<ProductResponseDTO> toDtos(List<ProductEntity> products, Long userId) {
+        List<ProductResponseDTO> dtos = products.stream().map(productMapper::mapToDTO).toList();
+        productEnricher.enrich(dtos, userId);
+        return dtos;
     }
 
 }

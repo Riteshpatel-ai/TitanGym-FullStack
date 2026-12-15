@@ -1,90 +1,132 @@
-import React from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { LuSearch } from "react-icons/lu";
+import { useProducts } from "../hooks/useProducts";
+import ProductGrid from "../components/Product/ProductGrid";
+import ProductImage from "../components/ProductImage";
+import PriceTag from "../components/PriceTag";
+import AddToCartControls from "../components/Cart/AddToCartControls";
+import { formatCategory } from "../lib/format";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
+function HeroSearch() {
+    const [q, setQ] = useState("");
+    const navigate = useNavigate();
+    return (
+        <form
+            role="search"
+            aria-label="Hero"
+            className="mt-8 flex max-w-md gap-2"
+            onSubmit={(e) => {
+                e.preventDefault();
+                if (q.trim()) navigate(`/search?q=${encodeURIComponent(q.trim())}`);
+            }}
+        >
+            <label htmlFor="hero-search" className="sr-only">Search products</label>
+            <div className="relative flex-1">
+                <LuSearch className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-faint" aria-hidden />
+                <input
+                    id="hero-search"
+                    type="search"
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    placeholder="Dumbbells, protein, yoga mat…"
+                    className="field h-12 pl-11 text-base"
+                />
+            </div>
+            <button type="submit" className="btn-primary h-12">Search</button>
+        </form>
+    );
+}
+
+function Hero({ product, loading }) {
+    return (
+        <section className="container-page grid items-center gap-10 pb-16 pt-10 md:grid-cols-[1.25fr_1fr] md:pt-16 lg:gap-16">
+            <div>
+                <h1 className="text-[2.75rem] font-extrabold leading-[1.02] sm:text-6xl lg:text-[4rem]">
+                    Train hard.
+                    <br />
+                    The price is on the tag.
+                </h1>
+                <p className="mt-5 max-w-md text-lg text-ink-soft dark:text-slate-400">
+                    Weights, supplements, gym wear and accessories for every workout. What you see is what you pay, and checkout runs through Stripe.
+                </p>
+                <HeroSearch />
+                <Link to="/products" className="mt-4 inline-block font-semibold text-cobalt underline-offset-4 hover:underline dark:text-cobalt-light">
+                    Or browse every product
+                </Link>
+            </div>
+
+            {loading ? (
+                <div className="skeleton aspect-[4/3.4] w-full rounded-2xl" />
+            ) : product ? (
+                <div className="relative">
+                    <Link to={`/product/${product.id}`} className="block rounded-2xl" aria-label={product.name}>
+                        <ProductImage
+                            src={product.imageUrl}
+                            alt={product.name}
+                            eager
+                            className="aspect-[4/3.4] rounded-2xl border border-line shadow-[0_30px_60px_-30px_rgba(24,32,51,0.35)] dark:border-line-dark"
+                            imgClassName=""
+                        />
+                    </Link>
+                    {/* The one moment of motion on the site: the tag swings in on load. */}
+                    <div className="absolute -left-3 top-8 sm:-left-6">
+                        <span className="absolute -left-6 top-1/2 h-px w-6 bg-ink/40 dark:bg-white/40" aria-hidden />
+                        <PriceTag value={product.price} size="lg" holeClass="bg-paper dark:bg-paper-dark" swing />
+                    </div>
+                    <div className="mt-4 flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                            <p className="text-sm text-ink-faint">Newest in {formatCategory(product.category) || "the shop"}</p>
+                            <p className="truncate font-display text-xl font-bold">{product.name}</p>
+                        </div>
+                        <AddToCartControls product={product} />
+                    </div>
+                </div>
+            ) : null}
+        </section>
+    );
+}
 
 function Home() {
+    useDocumentTitle("");
+    const { products, loading, error, reload } = useProducts({ page: 0, size: 12 });
+    const [featured, ...rest] = products;
+    const newIn = rest.slice(0, 8);
+    const categories = [...new Set(products.map((p) => p.category).filter(Boolean))];
+
     return (
-        <main className="bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 min-h-screen py-10 px-4 md:px-12">
-            <div className="max-w-5xl mx-auto space-y-10">
-                {/* Header */}
-                <section className="text-center space-y-2">
-                    <h1 className="text-4xl font-bold">🛍️ Full-Stack E-commerce Application</h1>
-                    <p className="text-lg text-gray-600 dark:text-gray-400">
-                        Scalable and modern e-commerce platform with Spring Boot, React & AWS.
-                    </p>
-                </section>
+        <>
+            <Hero product={featured} loading={loading} />
 
-                {/* Overview */}
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">📌 Overview</h2>
-                    <p>
-                        A full-featured e-commerce website supporting product browsing, secure checkout,
-                        user authentication, payment integration, and cloud deployment.
-                    </p>
-                </section>
-
-                {/* Features */}
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">🎯 Core Features</h2>
-                    <ul className="list-disc list-inside space-y-1">
-                        <li>JWT-based User Authentication</li>
-                        <li>Product Listing & Filtering</li>
-                        <li>Shopping Cart & Checkout</li>
-                        <li>Stripe Payment Gateway</li>
-                        <li>Responsive React UI</li>
-                        <li>Spring Boot REST API</li>
-                        <li>Dockerized Microservices</li>
-                        <li>AWS Deployment with CI/CD</li>
+            {categories.length > 1 && (
+                <section className="container-page" aria-labelledby="shop-by">
+                    <h2 id="shop-by" className="sr-only">Shop by category</h2>
+                    <ul className="flex flex-wrap gap-2">
+                        {categories.map((c) => (
+                            <li key={c}>
+                                <Link
+                                    to={`/search?q=${encodeURIComponent(c)}`}
+                                    className="inline-flex h-10 items-center rounded-full border border-line bg-surface px-4 text-sm font-semibold hover:border-ink dark:border-line-dark dark:bg-surface-dark dark:hover:border-white"
+                                >
+                                    {formatCategory(c)}
+                                </Link>
+                            </li>
+                        ))}
                     </ul>
                 </section>
+            )}
 
-                {/* Tech Stack */}
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">🛠 Tech Stack</h2>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                            <h3 className="font-medium mb-1">🔙 Backend</h3>
-                            <ul className="text-sm list-disc list-inside">
-                                <li>Java 17 + Spring Boot</li>
-                                <li>PostgreSQL + JPA</li>
-                                <li>Spring Security + JWT</li>
-                                <li>Stripe SDK</li>
-                            </ul>
-                        </div>
-                        <div>
-                            <h3 className="font-medium mb-1">🔜 Frontend</h3>
-                            <ul className="text-sm list-disc list-inside">
-                                <li>React.js + Axios</li>
-                                <li>React Router</li>
-                                <li>Tailwind CSS</li>
-                            </ul>
-                        </div>
-                        <div>
-                            <h3 className="font-medium mb-1">🚀 Deployment</h3>
-                            <ul className="text-sm list-disc list-inside">
-                                <li>AWS EC2, S3, RDS</li>
-                                <li>GitHub Actions</li>
-                                <li>Docker + Compose</li>
-                            </ul>
-                        </div>
-                    </div>
-                </section>
-
-                {/* Quick Start */}
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">⚡ Quick Start</h2>
-                    <p className="text-sm mb-2">Clone the repository:</p>
-                    <pre className="bg-gray-100 dark:bg-gray-800 p-3 rounded text-sm overflow-x-auto">
-            git clone https://github.com/Riteshpatel-ai/TitanGym.git
-          </pre>
-                </section>
-
-                {/* Contact */}
-                <section>
-                    <h2 className="text-2xl font-semibold mb-3">📬 Contact</h2>
-                    <p className="text-sm">For issues or contributions, open a GitHub issue or contact <span className="font-medium">Ritesh Patel</span>.</p>
-                </section>
-            </div>
-        </main>
+            <section className="container-page mt-14" aria-labelledby="new-in">
+                <div className="mb-6 flex items-end justify-between gap-4">
+                    <h2 id="new-in" className="text-3xl font-bold">More in the shop</h2>
+                    <Link to="/products" className="shrink-0 font-semibold text-cobalt underline-offset-4 hover:underline dark:text-cobalt-light">
+                        See all
+                    </Link>
+                </div>
+                <ProductGrid products={newIn} loading={loading} error={error} onRetry={reload} skeletonCount={4} />
+            </section>
+        </>
     );
 }
 

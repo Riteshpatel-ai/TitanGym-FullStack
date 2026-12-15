@@ -1,125 +1,204 @@
-import {useEffect, useRef, useState} from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { LuSearch, LuX } from "react-icons/lu";
 import axios from "../api/axios";
-import {Link, useNavigate} from "react-router-dom";
+import { formatPrice } from "../lib/format";
 
-function SearchBar() {
-
-    // State to manage search bar visibility and search term
-    const [isSearchOpen, setIsSearchOpen] = useState(false);
-    const searchDivRef = useRef(null);
-    const [searchTerm, setSearchTerm] = useState("");
-    const [searchResults, setSearchResults] = useState([]);
-
-    // Get the query from the URL
+/** Search field with live suggestions (combobox pattern: arrows move, Enter opens, Escape closes). */
+function SearchBar({ className = "" }) {
     const navigate = useNavigate();
+    const location = useLocation();
+    const listId = useId();
+    const rootRef = useRef(null);
+    const inputRef = useRef(null);
 
-    // Handle search submission
-    const handleSubmitSearch = (e) => {
-        e.preventDefault();
-        try {
-            const query = searchTerm.trim();
-            if (!query) return;
-            console.log("Navigating to search:", query);
-            navigate(`/search?q=${encodeURIComponent(query)}`);
+    const [term, setTerm] = useState("");
+    const [results, setResults] = useState([]);
+    const [open, setOpen] = useState(false);
+    const [active, setActive] = useState(-1);
+    const [loading, setLoading] = useState(false);
+
+    // Keep the field in step with /search?q=…
+    useEffect(() => {
+        if (location.pathname === "/search") {
+            setTerm(new URLSearchParams(location.search).get("q") || "");
         }
-        catch (err) {
-            console.error("Search error:", err);
+        setOpen(false);
+    }, [location.pathname, location.search]);
+
+    // Debounced suggestions; stale requests are cancelled.
+    useEffect(() => {
+        const q = term.trim();
+        if (!q) {
+            setResults([]);
+            setLoading(false);
+            return undefined;
+        }
+        setLoading(true);
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            axios
+                .get("/api/v1/products", { params: { search: q, size: 6 }, signal: controller.signal })
+                .then(({ data }) => {
+                    setResults(data.products || []);
+                    setActive(-1);
+                })
+                .catch(() => {
+                    if (!controller.signal.aborted) setResults([]);
+                })
+                .finally(() => {
+                    if (!controller.signal.aborted) setLoading(false);
+                });
+        }, 250);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [term]);
+
+    useEffect(() => {
+        const onDown = (e) => {
+            if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
+        };
+        document.addEventListener("mousedown", onDown);
+        return () => document.removeEventListener("mousedown", onDown);
+    }, []);
+
+    const goToProduct = (p) => {
+        setOpen(false);
+        navigate(`/product/${p.id}`);
+    };
+
+    const searchAll = () => {
+        const q = term.trim();
+        if (!q) return;
+        setOpen(false);
+        setActive(-1);
+        inputRef.current?.blur();
+        navigate(`/search?q=${encodeURIComponent(q)}`);
+    };
+
+    const submit = (e) => {
+        e.preventDefault();
+        if (active >= 0 && results[active]) return goToProduct(results[active]);
+        const q = term.trim();
+        if (!q) return;
+        setOpen(false);
+        inputRef.current?.blur();
+        navigate(`/search?q=${encodeURIComponent(q)}`);
+    };
+
+    const onKeyDown = (e) => {
+        if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setOpen(true);
+            setActive((i) => Math.min(i + 1, results.length - 1));
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((i) => Math.max(i - 1, -1));
+        } else if (e.key === "Escape") {
+            setOpen(false);
+            setActive(-1);
         }
     };
 
-    useEffect(() => {
-        const timmer = setTimeout(async () => {
-            if (searchTerm.length > 0) {
-                const response = await axios.get("/api/v1/products", {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem("authToken")}`,
-                        "Content-Type": "application/json"
-                    },
-                    params: {
-                        search: searchTerm
-                    }
-                });
-                setSearchResults(response.data.products);
-            }
-        }, 500);
-        return () => clearTimeout(timmer);
-    }, [searchTerm]);
+    const showPanel = open && term.trim().length > 0;
 
-    // State to manage search bar visibility
-    useEffect(() => {
-        const handleClickOutside = (e) => {
-            if (searchDivRef.current && !searchDivRef.current.contains(e.target)) {
-                setIsSearchOpen(false);
-            }
-        };
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
-        };
-    }, []);
-
-    // SVG for the search icon
-    const searchSvg = (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24">
-            <path
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"
-            />
-        </svg>
-    );
-
-    // Handle search term change
     return (
-        <div className="relative md:mt-2" ref={searchDivRef}>
-            <button
-                onClick={() => setIsSearchOpen((prev) => !prev)}
-                className="text-gray-800 dark:text-white hover:text-blue-600
-                            hover:dark:text-blue-400"
-            >
-                {searchSvg}
-            </button>
-            {isSearchOpen && (
-                <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-gray-800 p-2 rounded-lg shadow-lg"
+        <div
+            ref={rootRef}
+            className={`relative ${className}`}
+            onBlur={(e) => {
+                if (!rootRef.current?.contains(e.relatedTarget)) setOpen(false);
+            }}
+        >
+            <form onSubmit={submit} role="search" aria-label="Products">
+                <label htmlFor={`${listId}-input`} className="sr-only">Search products</label>
+                <LuSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" aria-hidden />
+                <input
+                    ref={inputRef}
+                    id={`${listId}-input`}
+                    type="search"
+                    autoComplete="off"
+                    placeholder="Search dumbbells, whey, gym wear…"
+                    className="field h-10 rounded-full bg-ink/[0.04] pl-9 pr-9 dark:bg-white/[0.06] [&::-webkit-search-cancel-button]:hidden"
+                    value={term}
+                    onChange={(e) => {
+                        setTerm(e.target.value);
+                        setActive(-1);
+                        setOpen(true);
+                    }}
+                    onFocus={() => setOpen(true)}
+                    onKeyDown={onKeyDown}
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={showPanel}
+                    aria-controls={listId}
+                    aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+                />
+                {term && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setTerm("");
+                            inputRef.current?.focus();
+                        }}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-ink-faint hover:text-ink dark:hover:text-white"
+                        aria-label="Clear search"
                     >
-                    <form onSubmit={handleSubmitSearch}>
-                        <input
-                            type="text"
-                            placeholder="Search..."
-                            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700
-                                        bg-white dark:bg-gray-800 text-gray-800 dark:text-white rounded-md
-                                         focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                        />
-                    </form>
+                        <LuX className="h-4 w-4" />
+                    </button>
+                )}
+            </form>
 
-                    {/* Placeholder for search results */}
-                    <div className="mt-2 max-h-60 overflow-y-auto">
-                        {
-                            searchResults.length > 0 ? (
-                                <ul>
-                                    {searchResults.map((product) => (
-                                        <li key={product.id} className="py-2 px-3 hover:bg-gray-100 dark:hover:bg-gray-700">
-                                            <Link to={`/product/${product.id}`} className="text-gray-800 dark:text-white">
-                                                {product.name}
-                                            </Link>
-                                        </li>
-                                    ))}
-                                </ul>
-                            ) :  searchTerm.trim() ? (
-                                <p className="text-sm text-gray-500 dark:text-gray-400">No results found.</p>
-                            ) : (
-                                <p className="text-sm text-gray-500 dark:text-gray-400">Start typing to search...</p>
-                            )}
-
-                    </div>
+            <p className="sr-only" role="status">
+                {showPanel && !loading
+                    ? results.length
+                        ? `${results.length} suggestion${results.length === 1 ? "" : "s"}. Use the arrow keys to choose.`
+                        : "No matching products."
+                    : ""}
+            </p>
+            {showPanel && (
+                <div className="panel absolute inset-x-0 top-full z-50 mt-2 animate-fade-in overflow-hidden shadow-[0_16px_40px_-16px_rgba(24,32,51,0.35)]">
+                    <ul id={listId} role="listbox" aria-label="Suggestions" className="max-h-80 overflow-y-auto py-1" onMouseLeave={() => setActive(-1)}>
+                        {results.map((p, i) => (
+                            <li
+                                key={p.id}
+                                id={`${listId}-${i}`}
+                                role="option"
+                                aria-selected={i === active}
+                                onMouseEnter={() => setActive(i)}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => goToProduct(p)}
+                                className={`flex cursor-pointer items-center gap-3 px-3 py-2 ${i === active ? "bg-ink/5 dark:bg-white/10" : ""}`}
+                            >
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white">
+                                    {p.imageUrl && <img src={p.imageUrl} alt="" className="h-full w-full object-contain" />}
+                                </span>
+                                <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+                                <span className="price text-sm text-ink-soft dark:text-slate-300">{formatPrice(p.price)}</span>
+                            </li>
+                        ))}
+                    </ul>
+                    {!loading && results.length === 0 && (
+                        <p className="px-4 py-3 text-sm text-ink-soft dark:text-slate-400">No products match “{term.trim()}”.</p>
+                    )}
+                    {loading && results.length === 0 && (
+                        <p className="px-4 py-3 text-sm text-ink-soft dark:text-slate-400">Searching…</p>
+                    )}
+                    <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={searchAll}
+                        className="flex w-full items-center gap-2 border-t border-line px-4 py-2.5 text-left text-sm font-medium text-cobalt hover:bg-ink/5 dark:border-line-dark dark:text-cobalt-light dark:hover:bg-white/5"
+                    >
+                        <LuSearch className="h-4 w-4" aria-hidden />
+                        See all results for “{term.trim()}”
+                    </button>
                 </div>
             )}
         </div>
-    )
+    );
 }
 
 export default SearchBar;

@@ -1,4 +1,4 @@
-import {BrowserRouter, Routes, Route} from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import PrivateRoute from "./routes/PrivateRoute";
@@ -10,35 +10,40 @@ import SearchResults from "./pages/SearchResults";
 import CheckOut from "./pages/CheckOut";
 import CheckOutResultPage from "./pages/CheckOutResultPage";
 import Home from "./pages/Home";
+import Sessions from "./pages/Sessions";
+import NotFound from "./pages/NotFound";
+import Orders from "./pages/Orders";
+import OrderDetail from "./pages/OrderDetail";
+import Wishlist from "./pages/Wishlist";
+import Account from "./pages/Account";
 
 function App() {
     return (
         <BrowserRouter>
             <Routes>
-                {/* Define your routes here */}
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
-                <Route path="/checkout" element={<PrivateRoute>
-                    <CheckOut />
-                </PrivateRoute>
-                } />
 
-                {/* Product routes */}
-                <Route element={<Layout />}>
-                    <Route path="/" element={<PrivateRoute><Home /></PrivateRoute>} />
-                    <Route path="/products" element={<PrivateRoute><ProductList /></PrivateRoute>} />
-                    <Route path="/product/:id" element={<PrivateRoute><ProductDetailPage /></PrivateRoute>} />
-                    <Route path="/cart" element={<PrivateRoute><Cart /></PrivateRoute>} />
-                    <Route path="/search" element={<PrivateRoute><SearchResults /></PrivateRoute>} />
-                    <Route path="/success" element={<PrivateRoute><CheckOutResultPage success={true} /></PrivateRoute>} />
-                    <Route path="/cancel" element={<PrivateRoute><CheckOutResultPage success={false} /></PrivateRoute>} />
+                {/* Everything else needs a signed-in user and shares the navbar/footer. */}
+                <Route element={<PrivateRoute><Layout /></PrivateRoute>}>
+                    <Route path="/" element={<Home />} />
+                    <Route path="/products" element={<ProductList />} />
+                    <Route path="/product/:id" element={<ProductDetailPage />} />
+                    <Route path="/cart" element={<Cart />} />
+                    <Route path="/search" element={<SearchResults />} />
+                    <Route path="/checkout" element={<CheckOut />} />
+                    <Route path="/account" element={<Account />} />
+                    <Route path="/account/sessions" element={<Sessions />} />
+                    <Route path="/orders" element={<Orders />} />
+                    <Route path="/orders/:id" element={<OrderDetail />} />
+                    <Route path="/wishlist" element={<Wishlist />} />
+                    <Route path="/success" element={<CheckOutResultPage success />} />
+                    <Route path="/cancel" element={<CheckOutResultPage success={false} />} />
+                    <Route path="*" element={<NotFound />} />
                 </Route>
-
-
             </Routes>
         </BrowserRouter>
     );
 }
+
 export default App;
-
-

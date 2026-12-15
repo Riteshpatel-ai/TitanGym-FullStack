@@ -1,22 +1,11 @@
-import { useLocation } from "react-router-dom";
-import ProductGrid from "../components/Product/ProductGrid";
-
+import { useSearchParams } from "react-router-dom";
+import ProductList from "./ProductList";
 
 function SearchResults() {
-
-    // Get the search query from the URL
-    const query = new URLSearchParams(useLocation().search).get("q");
-
-    return (
-        <>
-            <div className="text-xl px-4 py-2 font-semibold dark:text-white">
-                Search Results for: "{query}"
-            </div>
-            <ProductGrid searchTerm={query} />
-        </>
-    );
+    const [params] = useSearchParams();
+    const query = (params.get("q") || "").trim();
+    // key resets pagination when the query changes
+    return <ProductList key={query} search={query} />;
 }
 
 export default SearchResults;
-
-

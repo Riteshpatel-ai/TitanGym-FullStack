@@ -1,56 +1,51 @@
 package com.titangym.ecommerce.controller;
 
-import com.titangym.ecommerce.dto.StripeRequestDTO;
+import com.stripe.exception.StripeException;
+import com.titangym.ecommerce.dto.CheckoutRequestDTO;
+import com.titangym.ecommerce.dto.ConfirmCheckoutRequestDTO;
+import com.titangym.ecommerce.model.UserPrincipal;
 import com.titangym.ecommerce.service.StripeService;
-import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
-import org.springframework.stereotype.Controller;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.CrossOrigin;
 
-import java.util.Collections;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
+/**
+ * Checkout endpoints. Both require an authenticated user; the Stripe webhook lives in StripeWebhookController (see SecurityConfig: anyRequest().authenticated()).
+ * Stripe failures are mapped to 502 by GlobalExceptionHandler.
+ */
 @RestController
 @RequestMapping("/api/v1/stripe")
 public class StripeController {
+
     private final StripeService stripeService;
 
-    @Autowired
     public StripeController(StripeService stripeService) {
         this.stripeService = stripeService;
     }
 
     @PostMapping("/create-checkout-session")
-    public ResponseEntity<Map<String, String>> createCheckoutSession(@RequestBody StripeRequestDTO stripeRequestDTO)  {
-        try {
-            // Extract data from the request DTO
-            List<String> productNames = stripeRequestDTO.getProductNames();
-            List<Long> pricesInCents = stripeRequestDTO.getPricesInCents();
-            List<Long> quantities = stripeRequestDTO.getQuantities();
-            String successUrl = stripeRequestDTO.getSuccessUrl();
-            String cancelUrl = stripeRequestDTO.getCancelUrl();
+    public ResponseEntity<Map<String, String>> createCheckoutSession(
+            @AuthenticationPrincipal UserPrincipal userPrincipal,
+            @Valid @RequestBody CheckoutRequestDTO request) throws StripeException {
+        String url = stripeService.createCheckoutSession(userPrincipal.getUser().getId(), request);
+        return ResponseEntity.ok(Map.of("url", url));
+    }
 
-            String checkoutUrl = stripeService.createCheckoutSession(
-                    productNames,
-                    pricesInCents,
-                    quantities,
-                    successUrl,
-                    cancelUrl
-            );
-            // Call the service to create a checkout session
-            return ResponseEntity.ok(Collections.singletonMap("url", checkoutUrl));
-
-        }
-        catch (Exception e) {
-            // Handle exceptions and return an error response
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Collections.singletonMap("error", e.getMessage()));
-        }
+    @PostMapping("/confirm")
+    public ResponseEntity<Map<String, Object>> confirm(
+            @AuthenticationPrincipal UserPrincipal userPrincipal,
+            @Valid @RequestBody ConfirmCheckoutRequestDTO request) throws StripeException {
+        Long orderId = stripeService.confirmCheckout(userPrincipal.getUser().getId(), request.sessionId());
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", "paid");
+        body.put("orderId", orderId);
+        return ResponseEntity.ok(body);
     }
 }

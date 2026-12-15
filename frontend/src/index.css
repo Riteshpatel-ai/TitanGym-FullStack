@@ -2,45 +2,88 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
-}
-
-@layer utilities {
-  .spinner {
-    border: 5px solid transparent;
-    border-top-color: currentColor;
-    border-radius: 9999px;
-    width: 48px;
-    height: 48px;
-    animation: spin 0.8s linear infinite;
+@layer base {
+  :root {
+    --ink-faint: 100 109 128;  /* #646D80: >= 4.5:1 on white and paper */
+    --line-field: 139 148 165; /* #8B94A5: >= 3:1 against white for input edges */
   }
-
-  @keyframes spin {
-    0% {
-      transform: rotate(0deg);
-    }
-    100% {
-      transform: rotate(360deg);
-    }
+  .dark {
+    --ink-faint: 148 163 184;  /* slate-400: >= 4.5:1 on the dark surfaces */
+    --line-field: 91 106 138;  /* #5B6A8A: >= 3:1 against the dark field fill */
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    /* keep focused elements clear of the sticky header (taller on phones with the search row) */
+    scroll-padding-top: 8rem;
+  }
+  body {
+    @apply bg-paper text-ink font-sans antialiased dark:bg-paper-dark dark:text-slate-200;
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  h1, h2, h3 {
+    @apply font-display text-ink dark:text-white;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-cobalt ring-offset-2 ring-offset-paper dark:ring-cobalt-light dark:ring-offset-paper-dark;
   }
 }
 
-/* Hide scrollbar but keep scroll functionality */
-::-webkit-scrollbar {
-  display: none;
+@layer components {
+  .container-page {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-5 h-11 font-semibold text-[15px]
+      transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply btn bg-cobalt text-white hover:bg-cobalt-hover;
+  }
+  .btn-secondary {
+    @apply btn border border-line bg-surface text-ink hover:border-ink-faint
+      dark:border-line-dark dark:bg-surface-dark dark:text-white dark:hover:border-slate-400;
+  }
+  .btn-ghost {
+    @apply btn text-ink-soft hover:bg-ink/5 hover:text-ink dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white;
+  }
+  .icon-btn {
+    @apply relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-soft transition-colors
+      hover:bg-ink/5 hover:text-ink dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white;
+  }
+  .panel {
+    @apply rounded-xl border border-line bg-surface dark:border-line-dark dark:bg-surface-dark;
+  }
+  .field-label {
+    @apply mb-1.5 block text-sm font-medium text-ink dark:text-slate-200;
+  }
+  .field {
+    @apply block h-11 w-full rounded-lg border border-line-field bg-surface px-3 text-[15px] text-ink
+      placeholder:text-ink-faint transition-colors
+      focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/25
+      dark:bg-paper-dark dark:text-white dark:focus:border-cobalt-light;
+  }
+  .field[aria-invalid="true"] {
+    @apply border-red-500 focus:border-red-500 focus:ring-red-500/25;
+  }
+  .field-error {
+    @apply mt-1.5 text-sm text-red-700 dark:text-red-400;
+  }
+  .skeleton {
+    @apply animate-pulse rounded-md bg-ink/[0.07] dark:bg-white/[0.07];
+  }
+  .price {
+    @apply font-display tabular-nums;
+  }
 }
-body {
-  -ms-overflow-style: none; /* IE & Edge */
-  scrollbar-width: none; /* Firefox */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

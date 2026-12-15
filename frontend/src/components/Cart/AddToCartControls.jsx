@@ -1,72 +1,69 @@
-import { useState } from "react";
+import { useEffect, useRef } from "react";
+import { LuShoppingBag } from "react-icons/lu";
 import { useCart } from "../../context/CartContext";
+import QuantityStepper from "./QuantityStepper";
 
-// The quantity shown always comes from the cart (server state), never from a local counter,
-// so a failed request can't leave the button showing a quantity the cart doesn't have.
-function AddToCartControls({ id }) {
-    const { cartItems, addCartItem, updateCartItemQuantity, removeCartItem } = useCart();
-    const [busy, setBusy] = useState(false);
+/**
+ * Add-to-cart button that becomes a quantity stepper once the product is in the cart.
+ * The quantity always comes from the cart itself, so it can't drift out of sync.
+ */
+function AddToCartControls({ product, size = "md", block = false }) {
+    const { cartItems, addCartItem, updateCartItemQuantity, isPending, loading: cartLoading, error: cartError } = useCart();
+    const wrapRef = useRef(null);
+    const moveFocus = useRef(false);
+    const line = product?.id ? cartItems.find((item) => item.product?.id === product.id) : undefined;
+    const inCart = !!line;
 
-    const existingCartItem = cartItems.find(item => item.product?.id === id);
-    const quantity = existingCartItem?.quantity ?? 0;
-    const stock = existingCartItem?.product?.quantity;
-    const atStockLimit = stock != null && quantity >= stock;
+    // Only after the user's own press, so page loads never steal focus.
+    useEffect(() => {
+        if (!moveFocus.current || !wrapRef.current) return;
+        moveFocus.current = false;
+        const target = wrapRef.current.querySelector('[aria-label="Increase quantity"]') || wrapRef.current.querySelector("button");
+        target?.focus();
+    }, [inCart]);
 
-    const run = async (action) => {
-        if (busy) return;
-        setBusy(true);
-        try {
-            await action();
-        }
-        finally {
-            setBusy(false);
-        }
-    };
+    if (!product?.id) return null;
 
-    const handleAddToCart = () => run(() => addCartItem(id));
+    const stock = typeof product.quantity === "number" ? product.quantity : Infinity;
+    const soldOut = stock <= 0;
+    const busy = isPending(`p${product.id}`) || (line && isPending(line.id));
 
-    const decreaseQty = () => run(() => (quantity <= 1
-        ? removeCartItem(existingCartItem.id)
-        : updateCartItemQuantity(existingCartItem.id, quantity - 1)));
-
-    const increaseQty = () => run(() => updateCartItemQuantity(existingCartItem.id, quantity + 1));
+    if (line) {
+        return (
+            <span ref={wrapRef} className="inline-flex">
+            <QuantityStepper
+                size={size}
+                label={product.name}
+                quantity={line.quantity}
+                disabled={busy}
+                maxReached={line.quantity >= stock}
+                onDecrease={() => {
+                    if (line.quantity === 1) moveFocus.current = true;
+                    updateCartItemQuantity(line.id, line.quantity - 1);
+                }}
+                onIncrease={() => updateCartItemQuantity(line.id, line.quantity + 1)}
+            />
+            </span>
+        );
+    }
 
     return (
-        <div className="h-10 flex justify-center items-center gap-1">
-            {existingCartItem ? (
-                <div className="flex items-center">
-                    <button
-                        className="h-10 w-10 text-red-500  rounded-l hover:text-red-400 font-bold text-lg disabled:opacity-50"
-                        onClick={decreaseQty}
-                        disabled={busy}
-                        aria-label="Decrease quantity"
-                    >
-                        −
-                    </button>
-                    <span className="h-10 w-10 flex items-center justify-center " data-testid="cart-quantity">
-                        {quantity}
-                    </span>
-                    <button
-                        className="h-10 w-10 text-blue-500  rounded-r hover:text-blue-400 font-bold text-lg disabled:opacity-50"
-                        onClick={increaseQty}
-                        disabled={busy || atStockLimit}
-                        aria-label="Increase quantity"
-                        title={atStockLimit ? "No more in stock" : undefined}
-                    >
-                        +
-                    </button>
-                </div>
-            ) : (
-                <button
-                    className="h-10 px-6 bg-blue-500 text-white rounded hover:bg-blue-600 disabled:opacity-50"
-                    onClick={handleAddToCart}
-                    disabled={busy}
-                >
-                    Add to Cart
-                </button>
-            )}
-        </div>
-
+        <span ref={wrapRef} className={block ? "flex" : "inline-flex"}>
+        <button
+            type="button"
+            onClick={() => {
+                moveFocus.current = true;
+                addCartItem(product.id);
+            }}
+            // The API sets (not increments) the quantity, so wait until we know what is already in the cart.
+            disabled={busy || soldOut || cartLoading || !!cartError}
+            title={cartError ? "Your cart didn't load. Reload the page to add items." : undefined}
+            className={`btn-primary ${size === "sm" ? "h-9 px-3 text-sm" : ""} ${block ? "w-full" : ""}`}
+        >
+            <LuShoppingBag className="h-4 w-4" aria-hidden />
+            {soldOut ? "Sold out" : busy ? "Adding…" : "Add to cart"}
+        </button>
+        </span>
     );
 }
 

@@ -1,12 +1,17 @@
 package com.titangym.ecommerce.controller;
 
+import com.titangym.ecommerce.dto.ProductDTO.CategoryCountDTO;
 import com.titangym.ecommerce.dto.ProductDTO.ProductRequestDTO;
 import com.titangym.ecommerce.dto.ProductDTO.ProductResponseDTO;
+import com.titangym.ecommerce.model.UserPrincipal;
+import com.titangym.ecommerce.service.ProductFilter;
 import com.titangym.ecommerce.service.ProductService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -32,15 +37,25 @@ public class ProductController {
      */
     @GetMapping
     public Map<String, Object> getAllProducts(
+            @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
-            @RequestParam(required = false) String search
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice,
+            @RequestParam(required = false) String sort
     ) {
-        if (search == null || search.isBlank()) {
-            search = "";
-        }
+        ProductFilter filter = ProductFilter.of(search, category, minPrice, maxPrice, sort);
+        return productService.getAllProducts(page, size, filter, userId(principal));
+    }
 
-        return productService.getAllProducts(page, size, search);
+    /**
+     * Distinct categories with product counts
+     */
+    @GetMapping("/categories")
+    public List<CategoryCountDTO> getCategories() {
+        return productService.getCategories();
     }
 
     /**
@@ -55,8 +70,9 @@ public class ProductController {
      * Get a product by id
      */
     @GetMapping("/{id}")
-    public ResponseEntity<ProductResponseDTO> getProductById(@PathVariable Long id) {
-        return ResponseEntity.ok(productService.getProductById(id));
+    public ResponseEntity<ProductResponseDTO> getProductById(@AuthenticationPrincipal UserPrincipal principal,
+                                                             @PathVariable Long id) {
+        return ResponseEntity.ok(productService.getProductById(id, userId(principal)));
 
     }
 
@@ -78,4 +94,7 @@ public class ProductController {
         return ResponseEntity.noContent().build();
     }
 
+    private static Long userId(UserPrincipal principal) {
+        return principal == null ? null : principal.getUser().getId();
+    }
 }

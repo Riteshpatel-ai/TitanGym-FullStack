@@ -21,6 +21,10 @@ public class UserEntity {
     //email
     @Column(unique = true, nullable = false)
     private String email;
+    //role; nullable so ddl-auto=update can add it to existing rows (null is read as USER)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", length = 20)
+    private UserRole role = UserRole.USER;
 
     //constructor
     public UserEntity() {
@@ -80,6 +84,16 @@ public class UserEntity {
     //setEmail
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    //getRole: a missing role (rows created before roles existed) is USER
+    public UserRole getRole() {
+        return role == null ? UserRole.USER : role;
+    }
+
+    //setRole
+    public void setRole(UserRole role) {
+        this.role = role;
     }
 
     //equals

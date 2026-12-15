@@ -1,35 +1,35 @@
-import {useNavigate} from "react-router-dom";
+import { formatPrice } from "../../lib/format";
 
-import { formatINR } from "../../currency";
-
-function OrderSummary({ cartItems, subTotal }) {
-    const navigate = useNavigate();
+/** Totals block shared by the cart page and checkout. */
+function OrderSummary({ itemCount, subTotal, children, lines }) {
     return (
-        <div className="mt-6 w-full max-w-2xl bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md">
-            <h2 className="text-xl font-semibold text-gray-800 dark:text-white mb-4">Order Summary</h2>
-            <ul className="space-y-2">
-                {cartItems.map((item) => (
-                    <li key={item.id} className="flex justify-between text-gray-700 dark:text-gray-300">
-                        <span>{item.product.name} (x{item.quantity})</span>
-                        <span>{formatINR(item.product.price * item.quantity)}</span>
-                    </li>
-                ))}
-            </ul>
-            <div className="mt-4 border-t pt-4">
-                <div className="flex justify-between text-gray-800 dark:text-white font-semibold">
-                    <span>Total</span>
-                    <span>
-                        {formatINR(Number(subTotal))}
-                    </span>
+        <section className="panel p-6" aria-labelledby="summary-title">
+            <h2 id="summary-title" className="text-xl font-bold">Order summary</h2>
+            {lines && (
+                <ul className="mt-4 space-y-3 border-b border-line pb-4 text-sm dark:border-line-dark">
+                    {lines.map((item) => (
+                        <li key={item.id} className="flex justify-between gap-4">
+                            <span className="min-w-0 text-ink-soft dark:text-slate-300">
+                                <span className="line-clamp-1">{item.product.name}</span>
+                                <span className="text-ink-faint">Qty {item.quantity}</span>
+                            </span>
+                            <span className="price shrink-0">{formatPrice(Number(item.product.price) * item.quantity)}</span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <dl className="mt-4 space-y-2 text-sm">
+                <div className="flex justify-between">
+                    <dt className="text-ink-soft dark:text-slate-400">Items</dt>
+                    <dd className="tabular-nums">{itemCount}</dd>
                 </div>
-            </div>
-
-            <button className="mt-4 w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 transition-colors"
-                onClick={() => navigate("/checkout")}
-            >
-                Proceed to Checkout
-            </button>
-        </div>
+                <div className="flex items-baseline justify-between border-t border-line pt-3 dark:border-line-dark">
+                    <dt className="text-base font-semibold">Total</dt>
+                    <dd className="price text-2xl font-bold">{formatPrice(subTotal)}</dd>
+                </div>
+            </dl>
+            {children && <div className="mt-6">{children}</div>}
+        </section>
     );
 }
 

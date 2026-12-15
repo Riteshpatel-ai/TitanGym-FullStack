@@ -1,190 +1,159 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { FaRegHeart } from "react-icons/fa";
-import Spinner from "../components/Spinner";
-import AddToCartControls from "../components/Cart/AddToCartControls";
+import { LuHeart, LuRotateCcw, LuShoppingBag, LuX } from "react-icons/lu";
 import { useWishlist } from "../context/WishlistContext";
-import { formatINR } from "../currency";
+import { useCart } from "../context/CartContext";
+import { useToast } from "../context/ToastContext";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import EmptyState from "../components/EmptyState";
+import PriceTag from "../components/PriceTag";
+import ProductImage from "../components/ProductImage";
+import StarRating from "../components/Reviews/StarRating";
+import { formatCategory } from "../lib/format";
 
-const FALLBACK_IMG = "https://images.unsplash.com/photo-1599481238640-4c1288750d7a?ixlib=rb-4.0.3&ixid=MnwxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8&auto=format&fit=crop&w=2664&q=80";
+/** `onGone` runs after the row is removed, so focus can move somewhere that still exists. */
+function WishlistRow({ product, onGone }) {
+    const { remove } = useWishlist();
+    const { cartItems, addCartItem, isPending, loading: cartLoading, error: cartError } = useCart();
+    const toast = useToast();
+    const [moving, setMoving] = useState(false);
+    const soldOut = typeof product.quantity === "number" && product.quantity <= 0;
+    const inCart = cartItems.some((i) => i.product?.id === product.id);
 
-const focusRing = "focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 " +
-    "focus-visible:ring-offset-white dark:focus-visible:ring-offset-gray-800";
+    const moveToCart = async () => {
+        setMoving(true);
+        // The cart API sets the quantity, so a product already in the cart is left as it is.
+        const ok = inCart || (await addCartItem(product.id));
+        if (ok && (await remove(product.id))) {
+            toast.success(`${product.name} moved to your cart.`);
+            onGone();
+        } else {
+            setMoving(false);
+        }
+    };
 
-function StockBadge({ inStock }) {
-    return inStock ? (
-        <span className="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800
-            dark:bg-green-900/40 dark:text-green-300">
-            In stock
-        </span>
-    ) : (
-        <span className="inline-flex items-center rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-medium text-gray-700
-            dark:bg-gray-700 dark:text-gray-200">
-            Out of stock
-        </span>
-    );
-}
-
-function WishlistRow({ item, onRemove, removing, nameRef, removeRef }) {
-    const product = item.product || {};
-    const id = product.id ?? item.productId;
-    const name = product.name || "Product";
-    // Optimistic rows (just saved from a card) may not carry quantity yet; treat unknown as in stock.
-    const inStock = product.quantity == null || product.quantity > 0;
-
+    const busy = moving || isPending(`p${product.id}`);
     return (
-        <li className="rounded-2xl bg-white dark:bg-gray-800 shadow-md p-4 sm:p-5
-            flex flex-col gap-4 sm:flex-row sm:items-center">
-            <div className="flex items-start gap-4 min-w-0 flex-1">
-                {/* Decorative: the name link below is the one link to the product. */}
-                <div className="h-24 w-24 sm:h-28 sm:w-28 shrink-0 overflow-hidden rounded-xl bg-gray-100 flex items-center justify-center">
-                    <img src={product.imageUrl || FALLBACK_IMG} alt="" loading="lazy" className="h-full w-full object-contain" />
-                </div>
-                <div className="min-w-0 flex-1">
-                    <h2 className="text-base sm:text-lg font-bold text-gray-800 dark:text-white">
-                        <Link
-                            ref={nameRef}
-                            to={`/product/${id}`}
-                            className={`rounded hover:text-blue-600 dark:hover:text-blue-400 break-words ${focusRing}`}
-                        >
-                            {name}
+        <li className="flex gap-4 py-6 sm:gap-6">
+            <Link to={`/product/${product.id}`} className="shrink-0 rounded-xl" tabIndex={-1} aria-hidden>
+                <ProductImage
+                    src={product.imageUrl}
+                    alt=""
+                    className="h-24 w-24 rounded-xl border border-line sm:h-32 sm:w-32 dark:border-line-dark"
+                />
+            </Link>
+            <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0">
+                    {product.category && <p className="text-sm text-ink-faint">{formatCategory(product.category)}</p>}
+                    <h2 className="mt-0.5 font-sans text-base font-semibold leading-snug sm:text-lg">
+                        <Link to={`/product/${product.id}`} className="rounded hover:text-cobalt dark:hover:text-cobalt-light">
+                            {product.name}
                         </Link>
                     </h2>
-                    <p className="mt-1 text-sm font-medium text-gray-600 dark:text-gray-300">{formatINR(product.price)}</p>
-                    <div className="mt-2">
-                        <StockBadge inStock={inStock} />
+                    {product.reviewCount > 0 && product.averageRating != null && (
+                        <StarRating rating={product.averageRating} count={product.reviewCount} size="sm" compact className="mt-1" />
+                    )}
+                    <div className="mt-3 flex items-center gap-3">
+                        <PriceTag value={product.price} size="sm" holeClass="bg-paper dark:bg-paper-dark" />
+                        {soldOut && <span id={`sold-out-${product.id}`} className="text-sm font-medium text-danger dark:text-danger-light">Sold out</span>}
                     </div>
                 </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 sm:justify-end sm:shrink-0">
-                {inStock ? (
-                    <AddToCartControls id={id} />
-                ) : (
+                <div className="flex shrink-0 flex-wrap gap-2">
                     <button
                         type="button"
-                        disabled
-                        className="h-10 px-6 rounded bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 cursor-not-allowed"
+                        onClick={moveToCart}
+                        disabled={busy || soldOut || cartLoading || !!cartError}
+                        className="btn-primary h-11 px-4 text-sm"
+                        aria-label={`Move ${product.name} to cart`}
+                        aria-describedby={soldOut ? `sold-out-${product.id}` : undefined}
                     >
-                        Out of stock
+                        <LuShoppingBag className="h-4 w-4" aria-hidden />
+                        {busy ? "Moving…" : "Move to cart"}
                     </button>
-                )}
-                <button
-                    ref={removeRef}
-                    type="button"
-                    onClick={() => onRemove(item.productId)}
-                    disabled={removing}
-                    aria-label={`Remove ${name} from wishlist`}
-                    className={`h-11 px-4 rounded text-sm font-medium text-red-700 hover:bg-red-50
-                        dark:text-red-400 dark:hover:bg-red-900/30 disabled:opacity-50 ${focusRing}`}
-                >
-                    Remove
-                </button>
+                    <button
+                        type="button"
+                        onClick={async () => {
+                            if (await remove(product.id)) {
+                                toast.success(`${product.name} removed from your wishlist.`);
+                                onGone();
+                            }
+                        }}
+                        disabled={moving}
+                        className="btn-ghost h-11 px-3 text-sm"
+                        aria-label={`Remove ${product.name} from wishlist`}
+                    >
+                        <LuX className="h-4 w-4" aria-hidden />
+                        Remove
+                    </button>
+                </div>
             </div>
         </li>
     );
 }
 
 function Wishlist() {
-    const { items, loading, loadFailed, count, remove, isPending, pending, reload } = useWishlist();
+    const { items, count, loaded, loading, error, reload } = useWishlist();
+    useDocumentTitle("Wishlist");
     const headingRef = useRef(null);
-    const nameRefs = useRef(new Map());
-    const removeRefs = useRef(new Map());
-    // { removedId, targetId, moved }: where focus goes once the removed row leaves (WCAG 2.4.3).
-    const focusPlan = useRef(null);
+    const focusHeading = () => headingRef.current?.focus();
 
-    const setRef = (map, id) => (el) => {
-        if (el) map.current.set(id, el);
-        else map.current.delete(id);
-    };
-
-    const handleRemove = useCallback(async (productId) => {
-        const index = items.findIndex(item => item.productId === productId);
-        const target = items[index + 1] ?? items[index - 1] ?? null;
-        const plan = { removedId: productId, targetId: target?.productId ?? null, moved: false };
-        focusPlan.current = plan;
-        await remove(productId);
-        // Success: nothing more to do. Failure: the row came back and the effect below refocuses it.
-        if (focusPlan.current === plan && !plan.moved) focusPlan.current = null;
-    }, [items, remove]);
-
-    useEffect(() => {
-        const plan = focusPlan.current;
-        if (!plan) return;
-        const present = items.some(item => item.productId === plan.removedId);
-        if (!present && !plan.moved) {
-            const target = plan.targetId != null ? nameRefs.current.get(plan.targetId) : null;
-            (target || headingRef.current)?.focus();
-            plan.moved = true;
-        }
-        else if (present && plan.moved) {
-            // The remove failed and the row is back: return focus to its Remove button.
-            const button = removeRefs.current.get(plan.removedId);
-            if (button && !button.disabled) {
-                button.focus();
-                focusPlan.current = null;
-            }
-        }
-        else if (!present && plan.moved && !pending.has(plan.removedId)) {
-            focusPlan.current = null;
-        }
-    }, [items, pending]);
-
-    if (loading && items.length === 0) {
-        return <Spinner />;
+    let body;
+    if (error && !loaded) {
+        body = (
+            <EmptyState
+                icon={LuRotateCcw}
+                title="Your wishlist didn't load"
+                action={<button type="button" onClick={reload} className="btn-secondary">Try again</button>}
+            >
+                {error}
+            </EmptyState>
+        );
+    } else if (!loaded || (loading && items.length === 0)) {
+        body = (
+            <div aria-hidden className="divide-y divide-line dark:divide-line-dark">
+                {[0, 1, 2].map((i) => (
+                    <div key={i} className="flex gap-4 py-6">
+                        <div className="skeleton h-24 w-24 rounded-xl sm:h-32 sm:w-32" />
+                        <div className="flex-1 space-y-2 pt-1">
+                            <div className="skeleton h-3.5 w-20" />
+                            <div className="skeleton h-5 w-2/3" />
+                            <div className="skeleton h-7 w-24" />
+                        </div>
+                    </div>
+                ))}
+            </div>
+        );
+    } else if (items.length === 0) {
+        body = (
+            <EmptyState
+                icon={LuHeart}
+                title="Your wishlist is empty"
+                action={<Link to="/products" className="btn-primary">Browse products</Link>}
+            >
+                Press the heart on any product to save it here for later.
+            </EmptyState>
+        );
+    } else {
+        body = (
+            <ul className="divide-y divide-line dark:divide-line-dark">
+                {items.map((p) => (
+                    <WishlistRow key={p.id} product={p} onGone={focusHeading} />
+                ))}
+            </ul>
+        );
     }
 
     return (
-        <div className="max-w-4xl mx-auto px-4 py-8 sm:py-12">
-            <header className="mb-6">
-                <h1 ref={headingRef} tabIndex={-1} className="focus:outline-none text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">My wishlist</h1>
-                {count > 0 && (
-                    <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                        {count === 1 ? "1 saved product" : `${count} saved products`}
+        <div className="container-page max-w-4xl pt-10">
+            <header className="mb-4 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-b border-line pb-6 dark:border-line-dark">
+                <h1 ref={headingRef} tabIndex={-1} className="text-4xl font-extrabold outline-none sm:text-5xl">Wishlist</h1>
+                {loaded && count > 0 && (
+                    <p className="text-ink-soft tabular-nums dark:text-ink-soft-dark">
+                        {count} {count === 1 ? "product" : "products"} saved
                     </p>
                 )}
             </header>
-
-            {loadFailed && items.length === 0 ? (
-                <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-md px-6 py-12 text-center">
-                    <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Your wishlist didn't load</h2>
-                    <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">Check your connection, then try again.</p>
-                    <button
-                        type="button"
-                        onClick={reload}
-                        className={`mt-6 h-11 px-6 rounded bg-blue-600 text-white hover:bg-blue-700 ${focusRing}`}
-                    >
-                        Try again
-                    </button>
-                </section>
-            ) : items.length === 0 ? (
-                <section className="rounded-2xl bg-white dark:bg-gray-800 shadow-md px-6 py-12 text-center">
-                    <FaRegHeart aria-hidden="true" className="mx-auto h-10 w-10 text-gray-400 dark:text-gray-500" />
-                    <h2 className="mt-4 text-lg font-semibold text-gray-900 dark:text-white">Your wishlist is empty</h2>
-                    <p className="mt-2 text-sm text-gray-600 dark:text-gray-300 max-w-sm mx-auto">
-                        Tap the heart on any product to save it here for later.
-                    </p>
-                    <Link
-                        to="/products"
-                        className={`mt-6 inline-flex h-11 items-center px-6 rounded bg-blue-600 text-white hover:bg-blue-700 ${focusRing}`}
-                    >
-                        Browse products
-                    </Link>
-                </section>
-            ) : (
-                <ul className="flex flex-col gap-4" aria-label="Saved products">
-                    {items.map(item => (
-                        <WishlistRow
-                            key={item.productId}
-                            item={item}
-                            onRemove={handleRemove}
-                            removing={isPending(item.productId)}
-                            nameRef={setRef(nameRefs, item.productId)}
-                            removeRef={setRef(removeRefs, item.productId)}
-                        />
-                    ))}
-                </ul>
-            )}
+            <div aria-busy={!loaded && !error}>{body}</div>
         </div>
     );
 }

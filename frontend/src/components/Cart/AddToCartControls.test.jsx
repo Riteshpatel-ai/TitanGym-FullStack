@@ -1,112 +1,173 @@
-import "@testing-library/jest-dom";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import axios from "../../api/axios";
-import { CartProvider } from "../../context/CartContext";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import AddToCartControls from "./AddToCartControls";
+import { CartProvider } from "../../context/CartContext";
+import { AuthProvider } from "../../context/AuthContext";
+import { ToastProvider } from "../../context/ToastContext";
+import api from "../../api/axios";
 
 jest.mock("../../api/axios", () => ({
     __esModule: true,
     default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() },
+    LEGACY_TOKEN_KEY: "authToken",
+    AUTH_EXPIRED_EVENT: "auth:expired",
+    CSRF_HEADER: {},
+    setAccessToken: jest.fn(),
+    // The page-load session check succeeds, so AuthProvider treats the user as signed in.
+    refreshAccessToken: jest.fn(() => Promise.resolve("access-token")),
+    // Same rule as the real helper: the server's own message wins over the fallback.
+    errorMessage: (err, fallback) => err?.response?.data?.error ?? fallback,
 }));
-jest.mock("../../context/AuthContext", () => ({ useAuth: () => ({ token: "test-token" }) }));
 
-const product = (id, stock = 10) => ({ id, name: `Test Product ${id}`, price: 1, quantity: stock });
-const cartItem = (cartId, productId, quantity, stock = 10) => ({ id: cartId, product: product(productId, stock), quantity });
+const product = { id: 7, name: "Bose QC45", price: 329, quantity: 10 };
 const httpError = (status, error) => Object.assign(new Error("request failed"), { response: { status, data: { error } } });
 
 function deferred() {
     let resolve;
-    let reject;
-    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-    return { promise, resolve, reject };
+    const promise = new Promise((res) => {
+        resolve = res;
+    });
+    return { promise, resolve };
 }
 
-async function renderControls(productId, cart = []) {
-    axios.get.mockResolvedValue({ data: cart });
-    render(<CartProvider><AddToCartControls id={productId} /></CartProvider>);
-    await waitFor(() => expect(axios.get).toHaveBeenCalled());
-    await act(async () => {});
+function renderControls(cart, item = product) {
+    api.get.mockResolvedValue({ data: cart });
+    return render(
+        <ToastProvider>
+            <AuthProvider>
+                <CartProvider>
+                    <AddToCartControls product={item} />
+                </CartProvider>
+            </AuthProvider>
+        </ToastProvider>
+    );
 }
 
-const quantityShown = () => screen.queryByTestId("cart-quantity")?.textContent ?? null;
+/** The quantity shown in the stepper, or null when the product is not in the cart. */
+const quantityShown = () => {
+    const group = screen.queryByRole("group", { name: /quantity of/i });
+    return group ? within(group).getByText(/^\d+$/).textContent : null;
+};
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+    jest.clearAllMocks();
+    jest.requireMock("../../api/axios").refreshAccessToken.mockImplementation(() => Promise.resolve("access-token"));
+});
 
-test("out-of-stock add keeps 'Add to Cart', shows the server reason and never shows a quantity", async () => {
-    await renderControls(3);
-    axios.post.mockRejectedValue(httpError(400, "Not enough product in stock"));
+test("decreasing from 1 deletes the line and does not PATCH quantity 0", async () => {
+    api.delete.mockResolvedValue({});
+    renderControls([{ id: 55, product, quantity: 1 }]);
 
-    fireEvent.click(screen.getByRole("button", { name: /add to cart/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /remove from cart/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not enough product in stock");
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/v1/cart/55"));
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: /add to cart/i })).toBeInTheDocument();
+});
+
+test("adding sends the product id, not a cart line id", async () => {
+    api.post.mockResolvedValue({ data: { id: 99, product, quantity: 1 } });
+    renderControls([]);
+
+    // Disabled until the cart has loaded (the API sets, not increments, the quantity).
+    const add = await screen.findByRole("button", { name: /add to cart/i });
+    await waitFor(() => expect(add).toBeEnabled());
+    await userEvent.click(add);
+
+    await waitFor(() =>
+        expect(api.post).toHaveBeenCalledWith("/api/v1/cart/add", { productId: 7, quantity: 1 })
+    );
+    expect(await screen.findByText("1")).toBeInTheDocument();
+});
+
+test("adding a product already in the cart updates the line instead of duplicating it", async () => {
+    api.post.mockResolvedValue({ data: { id: 55, product, quantity: 1 } });
+    api.get.mockResolvedValue({ data: [] });
+
+    function Probe() {
+        // eslint-disable-next-line global-require
+        const { useCart } = require("../../context/CartContext");
+        const { cartItems, addCartItem } = useCart();
+        return (
+            <>
+                <span data-testid="lines">{cartItems.length}</span>
+                <button onClick={() => addCartItem(7)}>add</button>
+            </>
+        );
+    }
+    render(
+        <ToastProvider>
+            <AuthProvider>
+                <CartProvider>
+                    <Probe />
+                </CartProvider>
+            </AuthProvider>
+        </ToastProvider>
+    );
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    await userEvent.click(screen.getByText("add"));
+    await userEvent.click(screen.getByText("add"));
+    await waitFor(() => expect(screen.getByTestId("lines")).toHaveTextContent("1"));
+});
+
+// Ported from main's PR #2 (cart quantity fix) to this branch's API.
+
+test("a refused add keeps 'Add to cart', shows the server's reason and never shows a quantity", async () => {
+    api.post.mockRejectedValue(httpError(400, "Not enough product in stock"));
+    renderControls([]);
+
+    const add = await screen.findByRole("button", { name: /add to cart/i });
+    await waitFor(() => expect(add).toBeEnabled());
+    await userEvent.click(add);
+
+    expect(await screen.findByText("Not enough product in stock")).toBeInTheDocument();
     expect(quantityShown()).toBeNull();
     expect(screen.getByRole("button", { name: /add to cart/i })).toBeInTheDocument();
 });
 
-test("minus at quantity 1 sends only DELETE (no PATCH to 0) and returns to 'Add to Cart'", async () => {
-    await renderControls(1, [cartItem(6, 1, 1)]);
-    axios.delete.mockResolvedValue({ data: "Item deleted from cart" });
+test("plus and minus PATCH the cart line and show the new quantity", async () => {
+    api.patch.mockResolvedValue({ data: {} });
+    renderControls([{ id: 55, product, quantity: 1 }]);
 
-    fireEvent.click(screen.getByRole("button", { name: /decrease quantity/i }));
-
-    await waitFor(() => expect(screen.getByRole("button", { name: /add to cart/i })).toBeInTheDocument());
-    expect(axios.delete).toHaveBeenCalledWith("/api/v1/cart/6", expect.anything());
-    expect(axios.patch).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alert")).toBeNull();
-});
-
-test("plus and minus on an item in the cart PATCH the cart item and show the server quantity", async () => {
-    await renderControls(2, [cartItem(7, 2, 1)]);
-    axios.patch.mockResolvedValue({ data: {} });
-
-    fireEvent.click(screen.getByRole("button", { name: /increase quantity/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /increase quantity/i }));
     await waitFor(() => expect(quantityShown()).toBe("2"));
-    expect(axios.patch).toHaveBeenLastCalledWith("/api/v1/cart/7", { quantity: 2 }, expect.anything());
+    expect(api.patch).toHaveBeenLastCalledWith("/api/v1/cart/55", { quantity: 2 });
 
-    fireEvent.click(screen.getByRole("button", { name: /decrease quantity/i }));
+    await userEvent.click(screen.getByRole("button", { name: /decrease quantity/i }));
     await waitFor(() => expect(quantityShown()).toBe("1"));
-    expect(axios.patch).toHaveBeenLastCalledWith("/api/v1/cart/7", { quantity: 1 }, expect.anything());
-    expect(axios.post).not.toHaveBeenCalled();
+    expect(api.patch).toHaveBeenLastCalledWith("/api/v1/cart/55", { quantity: 1 });
+    expect(api.post).not.toHaveBeenCalled();
 });
 
 test("a failed update keeps the old quantity and shows the error", async () => {
-    await renderControls(2, [cartItem(7, 2, 1)]);
-    axios.patch.mockRejectedValue(httpError(400, "Not enough product in stock"));
+    api.patch.mockRejectedValue(httpError(400, "Not enough product in stock"));
+    renderControls([{ id: 55, product, quantity: 1 }]);
 
-    fireEvent.click(screen.getByRole("button", { name: /increase quantity/i }));
+    await userEvent.click(await screen.findByRole("button", { name: /increase quantity/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Not enough product in stock");
+    expect(await screen.findByText("Not enough product in stock")).toBeInTheDocument();
     expect(quantityShown()).toBe("1");
 });
 
 test("plus is disabled when the quantity reaches the stock", async () => {
-    await renderControls(2, [cartItem(7, 2, 3, 3)]);
-    expect(screen.getByRole("button", { name: /increase quantity/i })).toBeDisabled();
+    const lowStock = { ...product, quantity: 3 };
+    renderControls([{ id: 55, product: lowStock, quantity: 3 }], lowStock);
+    expect(await screen.findByRole("button", { name: /increase quantity/i })).toBeDisabled();
 });
 
-test("add always sends the product id, and the buttons are locked while a request is running", async () => {
-    await renderControls(2);
+test("the add button is locked while its request runs, so a double press sends one request", async () => {
     const pending = deferred();
-    axios.post.mockReturnValue(pending.promise);
+    api.post.mockReturnValue(pending.promise);
+    renderControls([]);
 
-    fireEvent.click(screen.getByRole("button", { name: /add to cart/i }));
-    expect(screen.getByRole("button", { name: /add to cart/i })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: /add to cart/i }));
-    expect(axios.post).toHaveBeenCalledTimes(1);
-    expect(axios.post).toHaveBeenCalledWith("/api/v1/cart/add", { productId: 2, quantity: 1 }, expect.anything());
+    const add = await screen.findByRole("button", { name: /add to cart/i });
+    await waitFor(() => expect(add).toBeEnabled());
+    await userEvent.click(add);
+    expect(screen.getByRole("button", { name: /adding/i })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: /adding/i }));
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledWith("/api/v1/cart/add", { productId: 7, quantity: 1 });
 
-    await act(async () => pending.resolve({ data: cartItem(7, 2, 1) }));
+    await act(async () => pending.resolve({ data: { id: 55, product, quantity: 1 } }));
     expect(quantityShown()).toBe("1");
-});
-
-test("adding a product the server already has replaces the row instead of duplicating it", async () => {
-    await renderControls(2, [cartItem(7, 2, 1)]);
-    axios.patch.mockResolvedValue({ data: {} });
-    axios.post.mockResolvedValue({ data: cartItem(7, 2, 1) });
-    axios.delete.mockResolvedValue({ data: "ok" });
-
-    fireEvent.click(screen.getByRole("button", { name: /decrease quantity/i }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /add to cart/i })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /add to cart/i }));
-    await waitFor(() => expect(quantityShown()).toBe("1"));
 });

@@ -1,197 +1,214 @@
-import React, { useState } from "react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { LuCircleAlert, LuLock, LuShoppingBag } from "react-icons/lu";
 import { useCart } from "../context/CartContext";
-import Alert from "../components/Alert";
-import axios from "../api/axios";
-import { formatINR } from "../currency";
+import { useToast } from "../context/ToastContext";
+import axios, { errorMessage } from "../api/axios";
+import OrderSummary from "../components/Cart/OrderSummary";
+import EmptyState from "../components/EmptyState";
+import Spinner from "../components/Spinner";
+import { formatPrice } from "../lib/format";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
+
+// Indian market: delivery within India only. States and union territories, alphabetical.
+const STATES = [
+    "Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh",
+    "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", "Gujarat", "Haryana",
+    "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala", "Ladakh", "Lakshadweep",
+    "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Puducherry",
+    "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand",
+    "West Bengal",
+];
+
+const FIELDS = {
+    name: { label: "Full name", autoComplete: "name", placeholder: "Priya Sharma" },
+    email: { label: "Email", type: "email", autoComplete: "email", placeholder: "priya@example.com" },
+    phone: { label: "Mobile number", type: "tel", autoComplete: "tel-national", placeholder: "98765 43210", inputMode: "numeric", prefix: "+91" },
+    address: { label: "Flat, house no., street, area", autoComplete: "street-address", placeholder: "Flat 12, MG Road, Indiranagar" },
+    city: { label: "City", autoComplete: "address-level2", placeholder: "Bengaluru" },
+    postal: { label: "PIN code", autoComplete: "postal-code", placeholder: "560001", inputMode: "numeric", maxLength: 6 },
+};
+
+// Field order on screen, so focus goes to the first wrong field.
+const ORDER = ["name", "email", "phone", "address", "city", "postal", "state"];
+
+function validate(values) {
+    const errors = {};
+    Object.entries({ ...FIELDS, state: { label: "State" } }).forEach(([key, f]) => {
+        if (!values[key]?.trim()) errors[key] = `Enter your ${f.label.toLowerCase()}.`;
+    });
+    const mobile = (values.phone || "").replace(/[\s-]/g, "").replace(/^(\+91|0)/, "");
+    if (values.phone && !/^[6-9]\d{9}$/.test(mobile)) errors.phone = "Enter a 10-digit Indian mobile number, like 98765 43210.";
+    if (values.postal && !/^[1-9]\d{5}$/.test(values.postal.trim())) errors.postal = "Enter a 6-digit PIN code, like 560001.";
+    if (values.email && !/^\S+@\S+\.\S+$/.test(values.email)) errors.email = "Enter an email like name@example.com.";
+    if (!values.state) errors.state = "Choose your state.";
+    return Object.fromEntries(ORDER.filter((k) => errors[k]).map((k) => [k, errors[k]]));
+}
+
+function Field({ name, errors, className = "" }) {
+    const f = FIELDS[name];
+    const errorId = `${name}-error`;
+    return (
+        <div className={className}>
+            <label htmlFor={name} className="field-label">{f.label}</label>
+            <div className="relative">
+            {f.prefix && (
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[15px] text-ink-soft dark:text-ink-soft-dark" aria-hidden>
+                    {f.prefix}
+                </span>
+            )}
+            <input
+                id={name}
+                name={name}
+                type={f.type || "text"}
+                autoComplete={f.autoComplete}
+                placeholder={f.placeholder}
+                inputMode={f.inputMode}
+                maxLength={f.maxLength}
+                className={`field ${f.prefix ? "pl-12" : ""}`}
+                aria-required="true"
+                aria-invalid={!!errors[name]}
+                aria-describedby={errors[name] ? errorId : undefined}
+            />
+            </div>
+            {errors[name] && <p id={errorId} className="field-error">{errors[name]}</p>}
+        </div>
+    );
+}
 
 function CheckOut() {
-    const { cartItems, subTotal } = useCart();
-    const country = ["Canada", "USA", "UK"];
+    useDocumentTitle("Checkout");
+    const { cartItems, subTotalNumber, itemCount, loading, refreshCart } = useCart();
+    const toast = useToast();
+    const [errors, setErrors] = useState({});
+    const [submitting, setSubmitting] = useState(false);
+    // A problem with the whole order (e.g. 409 "Only 2 left of …"), shown next to the pay button.
+    const [payError, setPayError] = useState(null);
 
-    const [alertMessage, setAlertMessage] = useState("");
-    const [alertType, setAlertType] = useState("error");
+    if (loading && cartItems.length === 0) return <Spinner label="Loading your cart" />;
+
+    if (cartItems.length === 0) {
+        return (
+            <EmptyState icon={LuShoppingBag} title="Nothing to check out" action={<Link to="/products" className="btn-primary">Browse products</Link>}>
+                Your cart is empty. Add a product first.
+            </EmptyState>
+        );
+    }
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        const values = Object.fromEntries(new FormData(e.currentTarget).entries());
+        const found = validate(values);
+        setErrors(found);
+        const firstInvalid = Object.keys(found)[0];
+        if (firstInvalid) {
+            document.getElementById(firstInvalid)?.focus();
+            return;
+        }
 
-        const formData = new FormData(e.target);
-        const billingDetails = {
-            name: formData.get("name"),
-            email: formData.get("email"),
-            phone: formData.get("phone"),
-            country: formData.get("country"),
-            address: formData.get("address"),
-            city: formData.get("city"),
-            postal: formData.get("postal")
-        };
-
-        for (const [key, value] of Object.entries(billingDetails)) {
-            if (!value) {
-                setAlertType("error");
-                setAlertMessage(`Please fill out the ${key} field.`);
+        setSubmitting(true);
+        setPayError(null);
+        try {
+            // The server prices the cart from its own database and builds the return addresses itself;
+            // the browser only sends who and where to deliver to.
+            const { name, email, phone, address, city, state, postal } = values;
+            const { data } = await axios.post("/api/v1/stripe/create-checkout-session", {
+                name, email, phone, address, city, state, postal,
+            });
+            if (data?.url) {
+                window.location.assign(data.url);
                 return;
             }
-        }
-
-        // Proceed with placing the order (API call or Stripe logic)
-        try {
-            const response = await axios.post(
-                "/api/v1/stripe/create-checkout-session",
-                {
-                    productNames: cartItems.map(item => item.product.name),
-                    pricesInCents: cartItems.map(item => Math.round(item.product.price * 100)),
-                    quantities: cartItems.map(item => item.quantity),
-                    successUrl: `http://my-frontendecom-bucket.s3-website.us-east-2.amazonaws.com/success`,
-                    cancelUrl: `http://my-frontendecom-bucket.s3-website.us-east-2.amazonaws.com/cancel`,
-                },
-                {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem("authToken")}`,
-                    }
-                }
-            );
-
-            if (response.data.url) {
-                window.location.href = response.data.url;
+            toast.error("Checkout didn't start. Try again.");
+        } catch (err) {
+            // Field errors from the server come back as { field: message }: show them on the form.
+            const body = err.response?.status === 400 ? err.response.data : null;
+            const fieldErrors = body && !body.error ? body : null;
+            if (fieldErrors) {
+                setErrors(fieldErrors);
+                const first = ORDER.find((k) => fieldErrors[k]);
+                if (first) document.getElementById(first)?.focus();
+            } else {
+                const stockProblem = err.response?.status === 409;
+                setPayError({ message: errorMessage(err, "Checkout didn't start. Try again."), stockProblem });
+                // Stock changed since the cart loaded: fetch it again so the lines show current quantities.
+                if (stockProblem) refreshCart();
             }
         }
-        catch (error) {
-            setAlertType("error");
-            setAlertMessage("Failed to create checkout session. Please try again later.");
-            console.error("Checkout error:", error);
-        }
-
+        setSubmitting(false);
     };
 
     return (
-        <>
-            <div className="flex flex-col md:justify-center md:flex-row items-start min-h-screen bg-gray-100 dark:bg-gray-900 p-4 md:p-6 gap-6 w-full overflow-x-hidden">
-
-                {alertMessage && (
-                    <Alert type={alertType} message={alertMessage} onClose={() => setAlertMessage("")} />
-                )}
-
-                {/* Billing Form */}
-                <div className="w-full md:w-1/2 bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md flex-1 h-full">
-                    <form onSubmit={handleSubmit} className="space-y-6 pb-6 text-gray-800 dark:text-gray-300">
-                        <h1 className="text-2xl font-bold mb-4">Billing Details</h1>
-
-                        <div>
-                            <label htmlFor="name" className="block mb-1 font-medium">Full Name</label>
-                            <input
-                                name="name"
-                                id="name"
-                                type="text"
-                                placeholder="John Doe"
-                                className="w-full px-3 py-2 border-b-2 border-gray-300 dark:border-gray-600 bg-transparent focus:outline-none focus:border-blue-500"
-                            />
+        <div className="container-page pt-10">
+            <h1 className="mb-8 text-4xl font-extrabold sm:text-5xl">Checkout</h1>
+            <div className="grid items-start gap-8 lg:grid-cols-[1fr_380px]">
+                <form id="checkout-form" onSubmit={handleSubmit} noValidate className="space-y-8">
+                    <p className="text-sm text-ink-soft dark:text-ink-soft-dark">All fields are required.</p>
+                    <fieldset className="panel p-6">
+                        <legend className="float-left mb-5 w-full font-display text-xl font-bold">Contact</legend>
+                        <div className="clear-both grid gap-5 sm:grid-cols-2">
+                            <Field name="name" errors={errors} className="sm:col-span-2" />
+                            <Field name="email" errors={errors} />
+                            <Field name="phone" errors={errors} />
                         </div>
+                    </fieldset>
 
-                        <div>
-                            <label htmlFor="email" className="block mb-1 font-medium">Email Address</label>
-                            <input
-                                name="email"
-                                id="email"
-                                type="email"
-                                placeholder="john@example.com"
-                                className="w-full px-3 py-2 border-b-2 border-gray-300 dark:border-gray-600 bg-transparent focus:outline-none focus:border-blue-500"
-                            />
-                        </div>
-
-                        <div>
-                            <label htmlFor="phone" className="block mb-1 font-medium">Phone Number</label>
-                            <input
-                                name="phone"
-                                id="phone"
-                                type="tel"
-                                placeholder="+1 234 567 8901"
-                                className="w-full px-3 py-2 border-b-2 border-gray-300 dark:border-gray-600 bg-transparent focus:outline-none focus:border-blue-500"
-                            />
-                        </div>
-
-                        <div>
-                            <label htmlFor="country" className="block mb-1 font-medium">Country</label>
-                            <select
-                                name="country"
-                                id="country"
-                                className="w-full px-3 py-2 border-b-2 border-gray-300 dark:border-gray-600 bg-transparent text-gray-800 dark:text-white focus:outline-none focus:border-blue-500"
-                            >
-                                <option value="">Select Country</option>
-                                {country.map((c, index) => (
-                                    <option key={index} value={c}>{c}</option>
-                                ))}
-                            </select>
-                        </div>
-
-                        <div>
-                            <label htmlFor="address" className="block mb-1 font-medium">Address</label>
-                            <input
-                                name="address"
-                                id="address"
-                                type="text"
-                                placeholder="123 Main St"
-                                className="w-full px-3 py-2 border-b-2 border-gray-300 dark:border-gray-600 bg-transparent focus:outline-none focus:border-blue-500"
-                            />
-                        </div>
-
-                        <div className="flex flex-col md:flex-row gap-4">
-                            <div className="flex-1">
-                                <label htmlFor="city" className="block mb-1 font-medium">City</label>
-                                <input
-                                    name="city"
-                                    id="city"
-                                    type="text"
-                                    placeholder="New York"
-                                    className="w-full px-3 py-2 border-b-2 border-gray-300 dark:border-gray-600 bg-transparent focus:outline-none focus:border-blue-500"
-                                />
-                            </div>
-                            <div className="flex-1">
-                                <label htmlFor="postal" className="block mb-1 font-medium">Postal Code</label>
-                                <input
-                                    name="postal"
-                                    id="postal"
-                                    type="text"
-                                    placeholder="10001"
-                                    className="w-full px-3 py-2 border-b-2 border-gray-300 dark:border-gray-600 bg-transparent focus:outline-none focus:border-blue-500"
-                                />
+                    <fieldset className="panel p-6">
+                        <legend className="float-left mb-5 w-full font-display text-xl font-bold">Delivery address</legend>
+                        <p className="clear-both -mt-2 mb-5 text-sm text-ink-soft dark:text-ink-soft-dark">We deliver within India.</p>
+                        <input type="hidden" name="country" value="India" />
+                        <div className="clear-both grid gap-5 sm:grid-cols-2">
+                            <Field name="address" errors={errors} className="sm:col-span-2" />
+                            <Field name="city" errors={errors} />
+                            <Field name="postal" errors={errors} />
+                            <div className="sm:col-span-2">
+                                <label htmlFor="state" className="field-label">State</label>
+                                <select
+                                    id="state"
+                                    name="state"
+                                    autoComplete="address-level1"
+                                    defaultValue=""
+                                    aria-required="true"
+                                    className="field"
+                                    aria-invalid={!!errors.state}
+                                    aria-describedby={errors.state ? "state-error" : undefined}
+                                >
+                                    <option value="" disabled>Choose a state</option>
+                                    {STATES.map((st) => <option key={st} value={st}>{st}</option>)}
+                                </select>
+                                {errors.state && <p id="state-error" className="field-error">{errors.state}</p>}
                             </div>
                         </div>
+                    </fieldset>
+                </form>
 
-                        <button
-                            type="submit"
-                            className="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 transition-colors font-semibold"
-                        >
-                            Place Order
+                <div className="lg:sticky lg:top-24">
+                    <OrderSummary itemCount={itemCount} subTotal={subTotalNumber} lines={cartItems}>
+                        <button type="submit" form="checkout-form" disabled={submitting} className="btn-primary h-12 w-full text-base">
+                            <LuLock className="h-4 w-4" aria-hidden />
+                            {submitting ? "Opening Stripe…" : `Pay ${formatPrice(subTotalNumber)}`}
                         </button>
-                    </form>
-                </div>
-
-                {/* Order Summary */}
-                <div className="w-full max-w-md bg-white dark:bg-gray-800 p-6 rounded-lg shadow-md flex-1 h-full">
-                    <h2 className="text-xl font-semibold mb-4 text-gray-800 dark:text-white">Order Summary</h2>
-                    {cartItems.length === 0 ? (
-                        <p className="text-gray-500 dark:text-gray-400">Your cart is empty.</p>
-                    ) : (
-                        <>
-                            <ul className="space-y-4">
-                                {cartItems.map((item) => (
-                                    <li key={item.id} className="flex justify-between text-gray-700 dark:text-gray-300">
-                                        <span>{item.product.name} (x{item.quantity})</span>
-                                        <span>{formatINR(item.product.price * item.quantity)}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                            <div className="mt-4 border-t pt-4">
-                                <div className="flex justify-between text-gray-800 dark:text-white font-semibold">
-                                    <span>Total</span>
-                                    <span>{formatINR(Number(subTotal))}</span>
-                                </div>
+                        {payError && (
+                            <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg bg-danger-soft px-3 py-2.5 text-sm text-danger-strong dark:bg-danger-vivid/10 dark:text-danger-pale">
+                                <LuCircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                                <p>
+                                    {payError.message}
+                                    {payError.stockProblem && (
+                                        <>
+                                            {" "}
+                                            <Link to="/cart" className="font-semibold underline underline-offset-2">Go to your cart</Link>
+                                        </>
+                                    )}
+                                </p>
                             </div>
-                        </>
-                    )}
+                        )}
+                        <p className="mt-3 text-center text-sm text-ink-faint">
+                            You'll enter your card on Stripe's secure page.
+                        </p>
+                    </OrderSummary>
                 </div>
             </div>
-        </>
+        </div>
     );
 }
 

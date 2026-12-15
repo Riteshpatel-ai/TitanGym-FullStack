@@ -4,6 +4,7 @@ import com.titangym.ecommerce.dto.UserDTO.LoginRequestDTO;
 import com.titangym.ecommerce.dto.UserDTO.UserRequestDTO;
 import com.titangym.ecommerce.dto.UserDTO.UserResponseDTO;
 import com.titangym.ecommerce.exception.BadRequestException;
+import com.titangym.ecommerce.exception.UnauthorizedException;
 import com.titangym.ecommerce.model.UserEntity;
 import com.titangym.ecommerce.model.UserPrincipal;
 import com.titangym.ecommerce.repository.UserRepository;
@@ -11,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -30,9 +32,9 @@ public class AuthService {
      */
     private final AuthenticationManager authenticationManager;
     /**
-     * JWT service for generating and validating tokens.
+     * Login sessions: issues the access and refresh tokens.
      */
-    private final JWTService jwtService;
+    private final UserSessionService sessionService;
 
     /**
      * Constructor for AuthService.
@@ -40,15 +42,15 @@ public class AuthService {
      * @param userRepository         the repository for user data
      * @param passwordEncoder        the password encoder for hashing passwords
      * @param authenticationManager  the authentication manager for handling authentication
-     * @param jwtService             the JWT service for generating and validating tokens
+     * @param sessionService         the login session service that issues tokens
      */
     @Autowired
     public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                       AuthenticationManager authenticationManager, JWTService jwtService) {
+                       AuthenticationManager authenticationManager, UserSessionService sessionService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
-        this.jwtService = jwtService;
+        this.sessionService = sessionService;
     }
 
     /**
@@ -78,32 +80,28 @@ public class AuthService {
     }
 
     /**
-     * Authenticates the user and generates a JWT token.
+     * Authenticates the user and starts a new login session for this device.
      *
      * @param loginRequestDTO contains the username and password
-     * @return JWT token if authentication is successful
-     * @throws BadRequestException if authentication fails
+     * @param userAgent       the client's User-Agent, used only to label the device
+     * @return the access token and the refresh token for the cookie
+     * @throws UnauthorizedException if authentication fails (one generic message for every cause)
      */
-    public String login(LoginRequestDTO loginRequestDTO) {
+    public SessionTokens login(LoginRequestDTO loginRequestDTO, String userAgent) {
+        Authentication authentication;
         try {
-            // Authenticate the user using the authentication manager
-            Authentication authentication = authenticationManager.authenticate(
+            authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(
                             loginRequestDTO.getIdentifier(),
                             loginRequestDTO.getPassword()
                     )
             );
-
-            // Check if the authentication was successful
-            UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
-            UserEntity user = principal.getUser();
-
-            return jwtService.generateToken(user.getUsername());
-
+        } catch (AuthenticationException e) {
+            throw new UnauthorizedException("Invalid username or password");
         }
-        catch (Exception e) {
-            throw new BadRequestException("Invalid username or password");
-        }
+
+        UserEntity user = ((UserPrincipal) authentication.getPrincipal()).getUser();
+        return sessionService.startSession(user, userAgent);
     }
 
 

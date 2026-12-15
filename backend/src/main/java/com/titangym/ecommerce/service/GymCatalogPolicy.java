@@ -25,6 +25,11 @@ public final class GymCatalogPolicy {
     private GymCatalogPolicy() {
     }
 
+    /** The gym keywords (lower case). Also used by {@link ProductSpecifications#gymRelevant()} for the listing. */
+    public static Set<String> keywords() {
+        return GYM_KEYWORDS;
+    }
+
     public static boolean isGymRelevant(ProductEntity product) {
         String text = searchableText(product);
         return GYM_KEYWORDS.stream().anyMatch(text::contains);
@@ -123,6 +128,6 @@ public final class GymCatalogPolicy {
     }
 
     private static String formatPrice(BigDecimal price) {
-        return price == null ? "price unavailable" : "$" + price.stripTrailingZeros().toPlainString();
+        return price == null ? "price unavailable" : "₹" + price.stripTrailingZeros().toPlainString();
     }
 }

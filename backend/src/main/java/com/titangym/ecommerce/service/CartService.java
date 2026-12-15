@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -25,6 +26,7 @@ public class CartService {
     private final UserRepository userRepository;
     private final ProductRepository productRepository;
     private final CartMapper cartMapper;
+    private final ProductEnricher productEnricher;
 
     /**
      * Constructor for CartService.
@@ -32,11 +34,13 @@ public class CartService {
      * @param cartItemRepository the repository to manage cart items
      */
     @Autowired
-    public CartService(CartItemRepository cartItemRepository, UserRepository userRepository, ProductRepository productRepository, CartMapper cartMapper) {
+    public CartService(CartItemRepository cartItemRepository, UserRepository userRepository, ProductRepository productRepository, CartMapper cartMapper,
+                       ProductEnricher productEnricher) {
         this.cartItemRepository = cartItemRepository;
         this.userRepository = userRepository;
         this.productRepository = productRepository;
         this.cartMapper = cartMapper;
+        this.productEnricher = productEnricher;
     }
 
     /**
@@ -45,8 +49,10 @@ public class CartService {
      * @param userId the ID of the user whose cart items are to be retrieved
      */
     public List<CartResponseDTO> getCartItemsByUserId(Long userId) {
-        return cartItemRepository.findByUserId(userId).stream()
+        List<CartResponseDTO> lines = cartItemRepository.findByUserId(userId).stream()
                 .map(cartMapper::mapToDTO).collect(Collectors.toList());
+        productEnricher.enrich(lines.stream().map(CartResponseDTO::getProduct).filter(Objects::nonNull).toList(), userId);
+        return lines;
     }
 
     /**
@@ -72,14 +78,14 @@ public class CartService {
         CartItemEntity savedItem;
         if (existingCartItem.isPresent()) {
             CartItemEntity item = existingCartItem.get();
-            item.setQuantity(cartRequestDTO.getQuantity());
+            item.setQuantity(requestedQty);
             savedItem = cartItemRepository.save(item);
         }
         else {
             CartItemEntity newItem = new CartItemEntity();
             newItem.setUser(user);
             newItem.setProduct(product);
-            newItem.setQuantity(cartRequestDTO.getQuantity());
+            newItem.setQuantity(requestedQty);
             savedItem = cartItemRepository.save(newItem);
         }
 

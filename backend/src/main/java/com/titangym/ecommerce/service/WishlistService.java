@@ -1,91 +1,73 @@
 package com.titangym.ecommerce.service;
 
-import com.titangym.ecommerce.dto.WishlistDTO.WishlistItemResponseDTO;
-import com.titangym.ecommerce.exception.ResourceNotFoundException;
-import com.titangym.ecommerce.mapper.WishlistMapper;
+import com.titangym.ecommerce.dto.ProductDTO.ProductResponseDTO;
+import com.titangym.ecommerce.exception.NotFoundException;
+import com.titangym.ecommerce.mapper.ProductMapper;
 import com.titangym.ecommerce.model.ProductEntity;
 import com.titangym.ecommerce.model.WishlistItemEntity;
 import com.titangym.ecommerce.repository.ProductRepository;
-import com.titangym.ecommerce.repository.UserRepository;
 import com.titangym.ecommerce.repository.WishlistItemRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.util.List;
-import java.util.Optional;
 
+/** The caller's saved products. Add and remove are idempotent. */
 @Service
 public class WishlistService {
 
-    private static final Logger log = LoggerFactory.getLogger(WishlistService.class);
+    static final String PRODUCT_NOT_FOUND = "Product not found.";
 
-    private final WishlistItemRepository wishlistItemRepository;
+    private final WishlistItemRepository wishlistRepository;
     private final ProductRepository productRepository;
-    private final UserRepository userRepository;
-    private final WishlistMapper wishlistMapper;
+    private final ProductMapper productMapper;
+    private final ProductEnricher productEnricher;
+    private final Clock clock;
 
-    public WishlistService(WishlistItemRepository wishlistItemRepository, ProductRepository productRepository,
-                           UserRepository userRepository, WishlistMapper wishlistMapper) {
-        this.wishlistItemRepository = wishlistItemRepository;
+    public WishlistService(WishlistItemRepository wishlistRepository, ProductRepository productRepository,
+                           ProductMapper productMapper, ProductEnricher productEnricher, Clock clock) {
+        this.wishlistRepository = wishlistRepository;
         this.productRepository = productRepository;
-        this.userRepository = userRepository;
-        this.wishlistMapper = wishlistMapper;
+        this.productMapper = productMapper;
+        this.productEnricher = productEnricher;
+        this.clock = clock;
     }
 
-    /**
-     * The user's wishlist, newest first, gym products only.
-     */
+    /** Saved products, newest first. */
     @Transactional(readOnly = true)
-    public List<WishlistItemResponseDTO> list(Long userId) {
-        return wishlistItemRepository.findAllByUserIdNewestFirst(userId).stream()
-                .filter(item -> GymCatalogPolicy.isGymRelevant(item.getProduct()))
-                .map(wishlistMapper::mapToDTO)
+    public List<ProductResponseDTO> list(Long userId) {
+        List<ProductResponseDTO> products = wishlistRepository.findByUserIdNewestFirst(userId).stream()
+                .map(WishlistItemEntity::getProduct)
+                .map(productMapper::mapToDTO)
                 .toList();
+        productEnricher.enrich(products, userId);
+        return products;
     }
 
     /**
-     * Saves a product to the user's wishlist; idempotent. Deliberately not @Transactional: a failed insert
-     * (unique constraint hit by a concurrent request) must not mark a surrounding transaction rollback-only,
-     * so the existing row can be re-read and returned.
+     * Saves the product; does nothing when it is already saved. Not transactional on purpose: the insert runs in
+     * its own transaction, so a concurrent duplicate (unique user+product) can be ignored.
+     *
+     * @throws NotFoundException when the product does not exist
      */
-    public WishlistItemResponseDTO add(Long userId, Long productId) {
+    public void add(Long userId, Long productId) {
         ProductEntity product = productRepository.findById(productId)
-                .filter(GymCatalogPolicy::isGymRelevant)
-                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
-
-        Optional<WishlistItemEntity> existing = wishlistItemRepository.findByUserIdAndProductId(userId, productId);
-        if (existing.isPresent()) {
-            return wishlistMapper.mapToDTO(existing.get());
+                .orElseThrow(() -> new NotFoundException(PRODUCT_NOT_FOUND));
+        if (wishlistRepository.existsByUserIdAndProductId(userId, productId)) {
+            return;
         }
-
-        WishlistItemEntity item = new WishlistItemEntity(userRepository.getReferenceById(userId), product);
-        WishlistItemEntity saved;
         try {
-            saved = wishlistItemRepository.saveAndFlush(item);
-        } catch (DataIntegrityViolationException ex) {
-            // Another request saved the same product first: return that row.
-            Optional<WishlistItemEntity> winner = wishlistItemRepository.findByUserIdAndProductId(userId, productId);
-            if (winner.isPresent()) {
-                saved = winner.get();
-            } else if (!productRepository.existsById(productId)) {
-                // The product was deleted between the check and the insert (FK violation): same as unknown product.
-                throw new ResourceNotFoundException("Product not found");
-            } else {
-                log.warn("wishlist_add_failed userId={} productId={}", userId, productId);
-                throw ex;
-            }
+            wishlistRepository.saveAndFlush(new WishlistItemEntity(userId, product, clock.instant()));
+        } catch (DataIntegrityViolationException e) {
+            // A concurrent request saved the same product first: the result is the same.
         }
-        return wishlistMapper.mapToDTO(saved);
     }
 
-    /**
-     * Removes a product from the user's wishlist; removing a product that is not saved is not an error.
-     */
+    /** Removes the product; does nothing when it is not saved. */
     @Transactional
     public void remove(Long userId, Long productId) {
-        wishlistItemRepository.deleteByUserIdAndProductId(userId, productId);
+        wishlistRepository.deleteByUserIdAndProductId(userId, productId);
     }
 }

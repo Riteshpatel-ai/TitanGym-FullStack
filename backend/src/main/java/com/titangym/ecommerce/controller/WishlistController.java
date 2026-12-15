@@ -1,6 +1,6 @@
 package com.titangym.ecommerce.controller;
 
-import com.titangym.ecommerce.dto.WishlistDTO.WishlistItemResponseDTO;
+import com.titangym.ecommerce.dto.ProductDTO.ProductResponseDTO;
 import com.titangym.ecommerce.model.UserPrincipal;
 import com.titangym.ecommerce.service.WishlistService;
 import org.springframework.http.ResponseEntity;
@@ -14,10 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/**
- * The signed-in user's wishlist. Protected by SecurityConfig (anyRequest().authenticated()); the user id is
- * always taken from the authenticated principal, never from the request.
- */
+/** The caller's wishlist (signed-in users only; see SecurityConfig). */
 @RestController
 @RequestMapping("/api/v1/wishlist")
 public class WishlistController {
@@ -29,20 +26,19 @@ public class WishlistController {
     }
 
     @GetMapping
-    public ResponseEntity<List<WishlistItemResponseDTO>> getWishlist(@AuthenticationPrincipal UserPrincipal userPrincipal) {
-        return ResponseEntity.ok(wishlistService.list(userPrincipal.getUser().getId()));
+    public List<ProductResponseDTO> list(@AuthenticationPrincipal UserPrincipal principal) {
+        return wishlistService.list(principal.getUser().getId());
     }
 
     @PutMapping("/{productId}")
-    public ResponseEntity<WishlistItemResponseDTO> addToWishlist(@PathVariable Long productId,
-                                                                 @AuthenticationPrincipal UserPrincipal userPrincipal) {
-        return ResponseEntity.ok(wishlistService.add(userPrincipal.getUser().getId(), productId));
+    public ResponseEntity<Void> add(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long productId) {
+        wishlistService.add(principal.getUser().getId(), productId);
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{productId}")
-    public ResponseEntity<Void> removeFromWishlist(@PathVariable Long productId,
-                                                   @AuthenticationPrincipal UserPrincipal userPrincipal) {
-        wishlistService.remove(userPrincipal.getUser().getId(), productId);
+    public ResponseEntity<Void> remove(@AuthenticationPrincipal UserPrincipal principal, @PathVariable Long productId) {
+        wishlistService.remove(principal.getUser().getId(), productId);
         return ResponseEntity.noContent().build();
     }
 }

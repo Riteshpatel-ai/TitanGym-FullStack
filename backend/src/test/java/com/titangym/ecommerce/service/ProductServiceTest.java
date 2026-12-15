@@ -5,6 +5,7 @@ import com.titangym.ecommerce.mapper.ProductMapper;
 import com.titangym.ecommerce.model.ProductEntity;
 import com.titangym.ecommerce.repository.CartItemRepository;
 import com.titangym.ecommerce.repository.ProductRepository;
+import com.titangym.ecommerce.repository.ProductReviewRepository;
 import com.titangym.ecommerce.repository.WishlistItemRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/**
+ * Wishlist FR-007 (ported from origin/main): deleting a product removes it from every cart and wishlist (and its
+ * reviews, which hold a foreign key to it) before the product row goes. Orders are snapshots and are not touched.
+ */
 @ExtendWith(MockitoExtension.class)
 class ProductServiceTest {
 
@@ -35,29 +40,31 @@ class ProductServiceTest {
     private CartItemRepository cartItemRepository;
     @Mock
     private WishlistItemRepository wishlistItemRepository;
+    @Mock
+    private ProductReviewRepository productReviewRepository;
+    @Mock
+    private ProductEnricher productEnricher;
 
     private ProductService productService;
 
     @BeforeEach
     void setUp() {
-        productService = new ProductService(productRepository, cartItemRepository, wishlistItemRepository,
-                new ProductMapper());
+        productService = new ProductService(productRepository, cartItemRepository, new ProductMapper(),
+                productEnricher, wishlistItemRepository, productReviewRepository, true);
     }
 
     @Test
-    void deleteProductRemovesWishlistAndCartItemsBeforeTheProduct() {
+    void deleteProductRemovesCartWishlistAndReviewRowsBeforeTheProduct() {
         ProductEntity product = gymProduct();
         when(productRepository.findById(42L)).thenReturn(Optional.of(product));
 
         productService.deleteProduct(42L);
 
-        InOrder wishlistFirst = inOrder(wishlistItemRepository, productRepository);
-        wishlistFirst.verify(wishlistItemRepository).deleteByProductId(42L);
-        wishlistFirst.verify(productRepository).delete(product);
-
-        InOrder cartFirst = inOrder(cartItemRepository, productRepository);
-        cartFirst.verify(cartItemRepository).deleteByProductId(42L);
-        cartFirst.verify(productRepository).delete(product);
+        InOrder order = inOrder(cartItemRepository, wishlistItemRepository, productReviewRepository, productRepository);
+        order.verify(cartItemRepository).deleteByProductId(42L);
+        order.verify(wishlistItemRepository).deleteAllByProductId(42L);
+        order.verify(productReviewRepository).deleteAllByProductId(42L);
+        order.verify(productRepository).delete(product);
     }
 
     @Test
@@ -65,22 +72,24 @@ class ProductServiceTest {
         when(productRepository.findById(42L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> productService.deleteProduct(42L)).isInstanceOf(ResponseStatusException.class);
-        verify(wishlistItemRepository, never()).deleteByProductId(anyLong());
+        verify(wishlistItemRepository, never()).deleteAllByProductId(anyLong());
         verify(cartItemRepository, never()).deleteByProductId(anyLong());
-        verify(productRepository, never()).delete(any());
+        verify(productReviewRepository, never()).deleteAllByProductId(anyLong());
+        verify(productRepository, never()).delete(any(ProductEntity.class));
     }
 
+    /** D5: prices are stored in rupees; the API returns the stored price, with no x83 display conversion. */
     @Test
-    void getProductByIdStillConvertsPriceToInr() {
+    void getProductByIdReturnsTheStoredRupeePriceUnchanged() {
         when(productRepository.findById(42L)).thenReturn(Optional.of(gymProduct()));
 
-        ProductResponseDTO dto = productService.getProductById(42L);
+        ProductResponseDTO dto = productService.getProductById(42L, null);
 
-        assertThat(dto.getPrice()).isEqualByComparingTo("830.00");
+        assertThat(dto.getPrice()).isEqualByComparingTo("2499.00");
     }
 
     private static ProductEntity gymProduct() {
-        return new ProductEntity(42L, "Test Dumbbell", "Strength training gear", new BigDecimal("10.00"),
+        return new ProductEntity(42L, "Test Dumbbell", "Strength training gear", new BigDecimal("2499.00"),
                 "img.png", "equipment", 5);
     }
 }

@@ -1,6 +1,5 @@
 package com.titangym.ecommerce.service;
 
-import com.titangym.ecommerce.exception.BadRequestException;
 import com.titangym.ecommerce.model.UserEntity;
 import com.titangym.ecommerce.model.UserPrincipal;
 import com.titangym.ecommerce.repository.UserRepository;
@@ -23,7 +22,9 @@ public class AuthUserDetailService implements UserDetailsService {
     @Override
     public UserDetails loadUserByUsername(String identifier) throws UsernameNotFoundException {
         UserEntity user = (UserEntity) userRepository.findByUsernameOrEmail(identifier,identifier)
-                .orElseThrow(() -> new BadRequestException("User not found"));
+                // UsernameNotFoundException lets DaoAuthenticationProvider run its dummy password check, so an
+                // unknown user takes as long as a wrong password and gets the same "Bad credentials" result.
+                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
         return new UserPrincipal(user);
     }
 }

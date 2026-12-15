@@ -1,25 +1,29 @@
 package com.titangym.ecommerce.service;
 
+import com.titangym.ecommerce.dto.ProductDTO.CategoryCountDTO;
 import com.titangym.ecommerce.dto.ProductDTO.ProductRequestDTO;
 import com.titangym.ecommerce.dto.ProductDTO.ProductResponseDTO;
+import com.titangym.ecommerce.exception.BadRequestException;
 import com.titangym.ecommerce.mapper.ProductMapper;
 import com.titangym.ecommerce.model.ProductEntity;
 import com.titangym.ecommerce.repository.CartItemRepository;
 import com.titangym.ecommerce.repository.ProductRepository;
+import com.titangym.ecommerce.repository.ProductReviewRepository;
 import com.titangym.ecommerce.repository.WishlistItemRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
-import java.math.BigDecimal;
 
 @Service
 public class ProductService {
@@ -34,61 +38,77 @@ public class ProductService {
     private final CartItemRepository cartItemRepository;
 
     /**
-     * Wishlist item repository (cleaned up when a product is deleted)
-     */
-    private final WishlistItemRepository wishlistItemRepository;
-
-    /**
      * Product Mapper
      */
     private final ProductMapper productMapper;
+
+    private final ProductEnricher productEnricher;
+    private final WishlistItemRepository wishlistItemRepository;
+    private final ProductReviewRepository productReviewRepository;
+
+    /**
+     * Owner decision: the store lists only gym products ({@code app.catalog.gym-only}, default true). Applies to the
+     * list, search and category counts; lookups by id (product page, cart, orders, wishlist, admin) are not filtered.
+     */
+    private final boolean gymOnly;
+
+    private static final int MAX_PAGE_SIZE = 100;
 
     /**
      * Constructor
      */
     @Autowired
-    public ProductService(ProductRepository productRepository, CartItemRepository cartItemRepository,
-                          WishlistItemRepository wishlistItemRepository, ProductMapper productMapper) {
+    public ProductService(ProductRepository productRepository, CartItemRepository cartItemRepository, ProductMapper productMapper,
+                          ProductEnricher productEnricher, WishlistItemRepository wishlistItemRepository,
+                          ProductReviewRepository productReviewRepository,
+                          @Value("${app.catalog.gym-only:true}") boolean gymOnly) {
         this.productRepository = productRepository;
         this.cartItemRepository = cartItemRepository;
-        this.wishlistItemRepository = wishlistItemRepository;
         this.productMapper = productMapper;
+        this.productEnricher = productEnricher;
+        this.wishlistItemRepository = wishlistItemRepository;
+        this.productReviewRepository = productReviewRepository;
+        this.gymOnly = gymOnly;
     }
 
     /**
-     * Get all products
+     * One page of products matching the filter, each with rating, review count and the caller's wishlist flag.
+     *
+     * @param userId the caller (for {@code wishlisted}); may be null
      */
-    public Map<String, Object> getAllProducts(int page, int size, String search) {
-        int pageSize = size <= 0 ? 10 : size;
-        int requestedPage = Math.max(page, 0);
-        String query = search == null ? "" : search.trim();
+    @Transactional(readOnly = true)
+    public Map<String, Object> getAllProducts(int page, int size, ProductFilter filter, Long userId) {
+        if (page < 0) {
+            throw new BadRequestException("page must be 0 or more.");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new BadRequestException("size must be between 1 and " + MAX_PAGE_SIZE + ".");
+        }
+        Pageable pageable = PageRequest.of(page, size, filter.sort().sort());
+        Page<ProductEntity> products = productRepository.findAll(listed(ProductSpecifications.matching(filter)), pageable);
 
-        List<ProductEntity> filteredProducts = productRepository.findAll().stream()
-                .filter(GymCatalogPolicy::isGymRelevant)
-                .filter(product -> GymCatalogPolicy.matchesSearch(product, query))
-                .sorted(Comparator.comparing(product -> product.getName().toLowerCase()))
-                .toList();
+        List<ProductResponseDTO> productResponseDTO = toDtos(products.getContent(), userId);
+        Map<String, Object> response = new HashMap<>();
+        response.put("products", productResponseDTO);
+        response.put("currentPage", products.getNumber());
+        response.put("totalItems", products.getTotalElements());
+        response.put("totalPages", products.getTotalPages());
 
-        int totalItems = filteredProducts.size();
-        int totalPages = Math.max(1, (int) Math.ceil((double) totalItems / pageSize));
-        int currentPage = Math.min(requestedPage, totalPages - 1);
-        int fromIndex = Math.min(currentPage * pageSize, totalItems);
-        int toIndex = Math.min(fromIndex + pageSize, totalItems);
-        List<ProductEntity> pageContent = totalItems == 0
-                ? new ArrayList<>()
-                : filteredProducts.subList(fromIndex, toIndex);
-        List<ProductResponseDTO> productResponseDTO = pageContent.stream()
-                        .map(productMapper::mapToDTO)
-                        .peek(dto -> dto.setPrice(convertToINR(dto.getPrice())))
-                        .toList();
+        return response;
+    }
 
-                Map<String, Object> response = new HashMap<>();
-                response.put("products", productResponseDTO);
-                response.put("currentPage", currentPage);
-                response.put("totalItems", totalItems);
-                response.put("totalPages", totalPages);
+    /** Distinct categories with product counts, sorted by category. */
+    @Transactional(readOnly = true)
+    public List<CategoryCountDTO> getCategories() {
+        return productRepository.categoryCounts(listed(null));
+    }
 
-                return response;
+    /** Adds the gym-only rule when it is on; {@code base} may be null (no other condition). */
+    private Specification<ProductEntity> listed(Specification<ProductEntity> base) {
+        if (!gymOnly) {
+            return base;
+        }
+        return base == null ? ProductSpecifications.gymRelevant() : base.and(ProductSpecifications.gymRelevant());
     }
 
     /**
@@ -96,7 +116,7 @@ public class ProductService {
      */
     public ProductResponseDTO addProduct(ProductRequestDTO product) {
         // Convert ProductRequestDTO to ProductEntity
-        return productMapper.mapToDTO(productRepository.save(productMapper.mapToEntity(product)));
+        return toDtos(List.of(productRepository.save(productMapper.mapToEntity(product))), null).get(0);
     }
 
     /**
@@ -114,7 +134,7 @@ public class ProductService {
         existing.setQuantity(product.getQuantity());
         existing.setCategory(product.getCategory());
         existing.setImageUrl(product.getImageUrl());
-        return productMapper.mapToDTO(productRepository.save(existing));
+        return toDtos(List.of(productRepository.save(existing)), null).get(0);
     }
 
     /**
@@ -127,8 +147,8 @@ public class ProductService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
         // Check if the product is in any cart
         cartItemRepository.deleteByProductId(id);
-        // Remove the product from every wishlist
-        wishlistItemRepository.deleteByProductId(id);
+        wishlistItemRepository.deleteAllByProductId(id);
+        productReviewRepository.deleteAllByProductId(id);
 
         productRepository.delete(existing);
 
@@ -137,23 +157,18 @@ public class ProductService {
     /**
      * Get a product by id
      */
-    public ProductResponseDTO getProductById(Long id) {
+    @Transactional(readOnly = true)
+    public ProductResponseDTO getProductById(Long id, Long userId) {
         // Check if the product exists
         ProductEntity existing = productRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
-        if (!GymCatalogPolicy.isGymRelevant(existing)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found");
-        }
-            ProductResponseDTO dto = productMapper.mapToDTO(existing);
-            dto.setPrice(convertToINR(dto.getPrice()));
-            return dto;
-        }
+        return toDtos(List.of(existing), userId).get(0);
+    }
 
-        /**
-         * Convert a price to INR using a fixed exchange rate
-         */
-        private BigDecimal convertToINR(BigDecimal amount) {
-            return PriceConverter.toINR(amount);
-        }
+    private List<ProductResponseDTO> toDtos(List<ProductEntity> products, Long userId) {
+        List<ProductResponseDTO> dtos = products.stream().map(productMapper::mapToDTO).toList();
+        productEnricher.enrich(dtos, userId);
+        return dtos;
+    }
 
 }

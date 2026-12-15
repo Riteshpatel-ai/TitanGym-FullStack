@@ -37,6 +37,21 @@ public class ProductResponseDTO {
     private int quantity;
 
     /**
+     * Average review rating, one decimal; null when the product has no reviews
+     */
+    private Double averageRating;
+
+    /**
+     * Number of reviews
+     */
+    private int reviewCount;
+
+    /**
+     * Whether the caller has this product in their wishlist
+     */
+    private boolean wishlisted;
+
+    /**
      * Empty constructor
      */
     public ProductResponseDTO() {
@@ -163,6 +178,30 @@ public class ProductResponseDTO {
      */
     public void setQuantity(int quantity) {
         this.quantity = quantity;
+    }
+
+    public Double getAverageRating() {
+        return averageRating;
+    }
+
+    public void setAverageRating(Double averageRating) {
+        this.averageRating = averageRating;
+    }
+
+    public int getReviewCount() {
+        return reviewCount;
+    }
+
+    public void setReviewCount(int reviewCount) {
+        this.reviewCount = reviewCount;
+    }
+
+    public boolean isWishlisted() {
+        return wishlisted;
+    }
+
+    public void setWishlisted(boolean wishlisted) {
+        this.wishlisted = wishlisted;
     }
 
     /**

@@ -7,16 +7,22 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Inserts the demo gym catalogue at startup when {@code app.seed-gym-catalog=true}.
  * Idempotent: a product is skipped when one with the same name already exists.
  */
 @Component
+// Runs after PriceUsdToInrMigration (HIGHEST_PRECEDENCE), so rupee seeds are never multiplied by the D5 conversion.
+@Order(Ordered.LOWEST_PRECEDENCE)
 @ConditionalOnProperty(name = "app.seed-gym-catalog", havingValue = "true")
 public class GymCatalogSeeder implements ApplicationRunner {
 
@@ -57,6 +63,11 @@ public class GymCatalogSeeder implements ApplicationRunner {
     );
 
     private final ProductRepository productRepository;
+
+    /** Seed name to its rupee price; PriceUsdToInrMigration skips rows that match one exactly. */
+    static Map<String, BigDecimal> seededPrices() {
+        return CATALOG.stream().collect(Collectors.toUnmodifiableMap(Seed::name, seed -> BigDecimal.valueOf(seed.price())));
+    }
 
     public GymCatalogSeeder(ProductRepository productRepository) {
         this.productRepository = productRepository;

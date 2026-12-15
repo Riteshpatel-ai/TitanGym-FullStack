@@ -56,6 +56,7 @@ function Navbar() {
                         <NavLink to="/" end className={navLinkClass}>Home</NavLink>
                         <NavLink to="/products" className={navLinkClass}>Shop all</NavLink>
                         <NavLink to="/orders" className={navLinkClass}>Orders</NavLink>
+                        <NavLink to="/coach-ai" className={navLinkClass}>Coach AI</NavLink>
                     </nav>
 
                     <SearchBar className="ml-auto hidden w-full max-w-sm sm:block" />
@@ -120,6 +121,7 @@ function Navbar() {
                             <NavLink to="/" end className={navLinkClass}>Home</NavLink>
                             <NavLink to="/products" className={navLinkClass}>Shop all</NavLink>
                             <NavLink to="/orders" className={navLinkClass}>Orders</NavLink>
+                            <NavLink to="/coach-ai" className={navLinkClass}>Coach AI</NavLink>
                             <NavLink to="/wishlist" className={navLinkClass}>
                                 Wishlist
                                 {wishCount > 0 && (

@@ -2,6 +2,7 @@ package com.titangym.ecommerce.config;
 
 import com.titangym.ecommerce.model.ProductEntity;
 import com.titangym.ecommerce.repository.ProductRepository;
+import com.titangym.ecommerce.service.GymCatalogPolicy;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.DefaultApplicationArguments;
@@ -65,5 +66,19 @@ class GymCatalogSeederTest {
         new GymCatalogSeeder(repo).run(new DefaultApplicationArguments());
 
         verify(repo, never()).save(any());
+    }
+
+    /** The gym-only listing (app.catalog.gym-only) must never hide our own seeded catalogue. */
+    @Test
+    void everySeededProductPassesTheGymOnlyRule() {
+        ProductRepository repo = mock(ProductRepository.class);
+        when(repo.existsByName(anyString())).thenReturn(false);
+
+        new GymCatalogSeeder(repo).run(new DefaultApplicationArguments());
+
+        ArgumentCaptor<ProductEntity> captor = ArgumentCaptor.forClass(ProductEntity.class);
+        verify(repo, times(14)).save(captor.capture());
+        assertThat(captor.getAllValues()).allSatisfy(p ->
+                assertThat(GymCatalogPolicy.isGymRelevant(p)).as(p.getName()).isTrue());
     }
 }

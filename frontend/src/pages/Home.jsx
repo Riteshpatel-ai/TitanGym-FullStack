@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
-import { LuSearch } from "react-icons/lu";
+import { LuDumbbell, LuSearch } from "react-icons/lu";
 import { useProducts } from "../hooks/useProducts";
 import ProductGrid from "../components/Product/ProductGrid";
 import ProductImage from "../components/ProductImage";
@@ -41,7 +41,7 @@ function HeroSearch() {
 
 function Hero({ product, loading }) {
     return (
-        <section className="container-page grid items-center gap-10 pb-16 pt-10 md:grid-cols-[1.25fr_1fr] md:pt-16 lg:gap-16">
+        <section className="container-page grid grid-cols-1 items-center gap-10 pb-16 pt-10 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:pt-16 lg:gap-16">
             <div>
                 <h1 className="text-[2.75rem] font-extrabold leading-[1.02] sm:text-6xl lg:text-[4rem]">
                     Train hard.
@@ -116,6 +116,23 @@ function Home() {
                     </ul>
                 </section>
             )}
+
+            <section className="container-page mt-10" aria-labelledby="coach-teaser">
+                <div className="panel flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+                    <div className="flex items-start gap-4">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-tag text-ink" aria-hidden>
+                            <LuDumbbell className="h-5 w-5" />
+                        </span>
+                        <div>
+                            <h2 id="coach-teaser" className="text-xl font-bold">Not sure what you need?</h2>
+                            <p className="mt-1 text-ink-soft dark:text-ink-soft-dark">
+                                Tell Coach AI your goal and it picks gear from the shop for you.
+                            </p>
+                        </div>
+                    </div>
+                    <Link to="/coach-ai" className="btn-secondary shrink-0">Ask Coach AI</Link>
+                </div>
+            </section>
 
             <section className="container-page mt-14" aria-labelledby="new-in">
                 <div className="mb-6 flex items-end justify-between gap-4">

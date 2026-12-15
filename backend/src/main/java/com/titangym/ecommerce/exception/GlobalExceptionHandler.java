@@ -92,4 +92,15 @@ public class GlobalExceptionHandler {
                 HttpStatus.BAD_GATEWAY);
     }
 
+    /**
+     * An outside service (Coach AI / Groq) failed. The client gets a generic message; the reason is logged
+     * (it carries only an HTTP status or a fixed text, never the API key or the user's message).
+     */
+    @ExceptionHandler(ExternalServiceException.class)
+    public ResponseEntity<Map<String, String>> handleExternalService(ExternalServiceException ex) {
+        log.warn("external_service_failed reason={}", ex.getMessage());
+        return new ResponseEntity<>(Map.of("error", "The coach is unavailable right now. Try again in a minute."),
+                HttpStatus.BAD_GATEWAY);
+    }
+
 }

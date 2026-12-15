@@ -55,7 +55,7 @@ function WishlistRow({ product, onGone }) {
                     )}
                     <div className="mt-3 flex items-center gap-3">
                         <PriceTag value={product.price} size="sm" holeClass="bg-paper dark:bg-paper-dark" />
-                        {soldOut && <span className="text-sm font-medium text-danger dark:text-danger-light">Sold out</span>}
+                        {soldOut && <span id={`sold-out-${product.id}`} className="text-sm font-medium text-danger dark:text-danger-light">Sold out</span>}
                     </div>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
@@ -65,6 +65,7 @@ function WishlistRow({ product, onGone }) {
                         disabled={busy || soldOut || cartLoading || !!cartError}
                         className="btn-primary h-11 px-4 text-sm"
                         aria-label={`Move ${product.name} to cart`}
+                        aria-describedby={soldOut ? `sold-out-${product.id}` : undefined}
                     >
                         <LuShoppingBag className="h-4 w-4" aria-hidden />
                         {busy ? "Moving…" : "Move to cart"}

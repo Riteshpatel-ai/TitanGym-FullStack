@@ -11,6 +11,8 @@ import com.titangym.ecommerce.repository.ProductRepository;
 import com.titangym.ecommerce.repository.ProductReviewRepository;
 import com.titangym.ecommerce.repository.WishlistItemRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -44,6 +46,12 @@ public class ProductService {
     private final WishlistItemRepository wishlistItemRepository;
     private final ProductReviewRepository productReviewRepository;
 
+    /**
+     * Owner decision: the store lists only gym products ({@code app.catalog.gym-only}, default true). Applies to the
+     * list, search and category counts; lookups by id (product page, cart, orders, wishlist, admin) are not filtered.
+     */
+    private final boolean gymOnly;
+
     private static final int MAX_PAGE_SIZE = 100;
 
     /**
@@ -52,13 +60,15 @@ public class ProductService {
     @Autowired
     public ProductService(ProductRepository productRepository, CartItemRepository cartItemRepository, ProductMapper productMapper,
                           ProductEnricher productEnricher, WishlistItemRepository wishlistItemRepository,
-                          ProductReviewRepository productReviewRepository) {
+                          ProductReviewRepository productReviewRepository,
+                          @Value("${app.catalog.gym-only:true}") boolean gymOnly) {
         this.productRepository = productRepository;
         this.cartItemRepository = cartItemRepository;
         this.productMapper = productMapper;
         this.productEnricher = productEnricher;
         this.wishlistItemRepository = wishlistItemRepository;
         this.productReviewRepository = productReviewRepository;
+        this.gymOnly = gymOnly;
     }
 
     /**
@@ -75,7 +85,7 @@ public class ProductService {
             throw new BadRequestException("size must be between 1 and " + MAX_PAGE_SIZE + ".");
         }
         Pageable pageable = PageRequest.of(page, size, filter.sort().sort());
-        Page<ProductEntity> products = productRepository.findAll(ProductSpecifications.matching(filter), pageable);
+        Page<ProductEntity> products = productRepository.findAll(listed(ProductSpecifications.matching(filter)), pageable);
 
         List<ProductResponseDTO> productResponseDTO = toDtos(products.getContent(), userId);
         Map<String, Object> response = new HashMap<>();
@@ -90,7 +100,15 @@ public class ProductService {
     /** Distinct categories with product counts, sorted by category. */
     @Transactional(readOnly = true)
     public List<CategoryCountDTO> getCategories() {
-        return productRepository.countByCategory();
+        return productRepository.categoryCounts(listed(null));
+    }
+
+    /** Adds the gym-only rule when it is on; {@code base} may be null (no other condition). */
+    private Specification<ProductEntity> listed(Specification<ProductEntity> base) {
+        if (!gymOnly) {
+            return base;
+        }
+        return base == null ? ProductSpecifications.gymRelevant() : base.and(ProductSpecifications.gymRelevant());
     }
 
     /**

@@ -1,18 +1,22 @@
 package com.titangym.ecommerce.config;
 
+import com.titangym.ecommerce.controller.CoachAiController;
 import com.titangym.ecommerce.controller.OrderController;
 import com.titangym.ecommerce.controller.ProductController;
 import com.titangym.ecommerce.controller.ReviewController;
 import com.titangym.ecommerce.controller.StripeWebhookController;
 import com.titangym.ecommerce.controller.WishlistController;
+import com.titangym.ecommerce.dto.CoachAiDTO.CoachChatResponseDTO;
 import com.titangym.ecommerce.dto.ProductDTO.CategoryCountDTO;
 import com.titangym.ecommerce.dto.ProductDTO.ProductResponseDTO;
 import com.titangym.ecommerce.dto.ReviewDTO.ReviewDTO;
+import com.titangym.ecommerce.exception.ExternalServiceException;
 import com.titangym.ecommerce.exception.ForbiddenException;
 import com.titangym.ecommerce.exception.NotFoundException;
 import com.titangym.ecommerce.exception.ServiceUnavailableException;
 import com.titangym.ecommerce.model.UserEntity;
 import com.titangym.ecommerce.model.UserRole;
+import com.titangym.ecommerce.service.CoachAiService;
 import com.titangym.ecommerce.service.JWTService;
 import com.titangym.ecommerce.service.OrderService;
 import com.titangym.ecommerce.service.ProductFilter;
@@ -55,7 +59,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -63,8 +69,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Real security chain (SecurityConfig + JwtFilter) in front of the shop controllers, services mocked; no database.
  */
 @WebMvcTest(controllers = {ProductController.class, ReviewController.class, StripeWebhookController.class,
-        OrderController.class, WishlistController.class}, properties = {
+        OrderController.class, WishlistController.class, CoachAiController.class}, properties = {
         "app.frontend-url=http://shop.test/",
+        "app.cors.extra-origins=https://*.shop-preview.test",
         "app.auth.access-ttl=PT15M",
         "app.auth.refresh-ttl=P30D",
         "app.auth.cookie-secure=true",
@@ -97,6 +104,8 @@ class ShopEndpointsSecurityTest {
     private OrderService orderService;
     @MockitoBean
     private WishlistService wishlistService;
+    @MockitoBean
+    private CoachAiService coachAiService;
 
     @BeforeEach
     void signIn() {
@@ -297,5 +306,47 @@ class ShopEndpointsSecurityTest {
                 .andExpect(jsonPath("$.error").value("That was changed at the same time. Try again."))
                 .andExpect(content().string(not(containsString("uq_"))))
                 .andExpect(content().string(not(containsString("example.test"))));
+    }
+
+    @Test
+    void coachChatIsPublic() throws Exception {
+        when(coachAiService.chat(any())).thenReturn(new CoachChatResponseDTO("Start light.", List.of("Yoga Mat, 6 mm")));
+
+        mockMvc.perform(post("/api/v1/coach/chat").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"beginner plan\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply").value("Start light."));
+    }
+
+    @Test
+    void coachChatRejectsOverlongMessagesBeforeCallingTheService() throws Exception {
+        String longMessage = "a".repeat(1001);
+        mockMvc.perform(post("/api/v1/coach/chat").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"" + longMessage + "\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(coachAiService);
+    }
+
+    @Test
+    void coachUpstreamFailureIs502WithoutInternalDetails() throws Exception {
+        when(coachAiService.chat(any())).thenThrow(new ExternalServiceException("Groq request failed with status 401"));
+
+        mockMvc.perform(post("/api/v1/coach/chat").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\":\"hi\"}"))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.error").value("The coach is unavailable right now. Try again in a minute."))
+                .andExpect(content().string(not(containsString("Groq"))));
+    }
+
+    /** app.cors.extra-origins accepts origin patterns (CORSConfig from origin/main is folded into SecurityConfig). */
+    @Test
+    void corsOriginPatternFromExtraOriginsIsAllowed() throws Exception {
+        mockMvc.perform(options("/api/v1/products").header("Origin", "https://pr-12.shop-preview.test")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://pr-12.shop-preview.test"));
+        mockMvc.perform(options("/api/v1/products").header("Origin", "http://evil.test")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isForbidden());
     }
 }

@@ -49,6 +49,23 @@ public final class ProductSpecifications {
         };
     }
 
+    /**
+     * Gym-only catalogue: name, category or description contains one of {@link GymCatalogPolicy#keywords()}
+     * (case-insensitive), the same rule as {@link GymCatalogPolicy#isGymRelevant}.
+     */
+    public static Specification<ProductEntity> gymRelevant() {
+        return (root, query, cb) -> {
+            List<Predicate> any = new ArrayList<>();
+            for (String keyword : GymCatalogPolicy.keywords()) {
+                String pattern = "%" + escapeLike(keyword.toLowerCase(Locale.ROOT)) + "%";
+                any.add(cb.like(cb.lower(root.get("name")), pattern, ESCAPE));
+                any.add(cb.like(cb.lower(root.get("category")), pattern, ESCAPE));
+                any.add(cb.like(cb.lower(root.get("description")), pattern, ESCAPE));
+            }
+            return cb.or(any.toArray(Predicate[]::new));
+        };
+    }
+
     private static Expression<Double> averageRating(Root<ProductEntity> product,
                                                     jakarta.persistence.criteria.CriteriaQuery<?> query,
                                                     CriteriaBuilder cb) {

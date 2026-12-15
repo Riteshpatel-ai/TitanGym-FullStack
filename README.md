@@ -58,6 +58,9 @@ Product photos are free photos from Unsplash. Sources are listed in [frontend/pu
 - "Your account" page with recent orders, plus an order history and order detail pages with the items, total and delivery address.
 - Only admins can add, change or delete products. Admins are named with `ADMIN_USERNAMES`.
 
+**Coach AI**
+- A chat page (`/coach-ai`, also linked from the home page) that answers training and product questions using the store's own catalogue. It gives general fitness and product advice, not medical advice. Needs `GROQ_API_KEY`; without it the chat says it is unavailable.
+
 **Sign-in and sessions**
 - Short-lived access token (JWT, 15 minutes) kept only in the browser's memory.
 - Refresh token in an HttpOnly cookie, replaced on every use. If an old one is reused, that session ends.
@@ -105,6 +108,9 @@ Set these environment variables. Never commit their values.
 | `ADMIN_USERNAMES` | Comma-separated usernames made admins at startup (they can change products). |
 | `CHECKOUT_RETENTION` | How long unfinished checkout records (with the delivery address) are kept. Default `P7D`. |
 | `APP_DEBUG`, `SHOW_SQL` | `true` for verbose logs locally. Default `false`. |
+| `MIGRATE_PRICES_USD_TO_INR` | One-time conversion of existing product prices from dollars to rupees (×83) on the first start of this version. It records itself and never runs twice. Default `true`. |
+| `CATALOG_GYM_ONLY` | `true` (default) shows only gym products in the shop list, search and categories, by keyword. |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_API_URL` | Coach AI provider key and options. Optional. |
 
 ```bash
 cd backend
@@ -156,9 +162,11 @@ Both need repository secrets: `S3_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET
 ├── backend/       Spring Boot API (auth, products, cart, Stripe checkout, orders, wishlist, reviews)
 ├── frontend/      React app
 ├── ml_backend/    Optional Python search service
-├── docs/          Feature specs and screenshots
+├── docs/          Feature specs, decision register (docs/decisions.md) and screenshots
 └── docker-compose.yml
 ```
+
+Architecture notes: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Known gaps
 

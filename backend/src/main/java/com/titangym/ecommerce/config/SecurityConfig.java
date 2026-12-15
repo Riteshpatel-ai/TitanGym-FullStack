@@ -57,6 +57,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
                         // Let Spring Boot's error page report the real status instead of a misleading 401.
                         .requestMatchers("/error").permitAll()
+                        // Coach AI chat is public (from origin/main); it holds no user data.
+                        .requestMatchers("/api/v1/coach/**").permitAll()
                         // Stripe calls this without a user token; the Stripe-Signature header is checked instead.
                         .requestMatchers(HttpMethod.POST, "/api/v1/stripe/webhook").permitAll()
                         // Product writes are for admins only. "/*" is one path segment, so the review endpoints
@@ -86,7 +88,8 @@ public class SecurityConfig {
     }
 
     /**
-     * Allowed origins: {@code app.frontend-url} plus the comma-separated {@code app.cors.extra-origins}.
+     * Allowed origins: {@code app.frontend-url} plus the comma-separated {@code app.cors.extra-origins}
+     * (origin patterns allowed, e.g. {@code http://localhost:*}; CORSConfig from origin/main is folded in here).
      */
     @Bean
     public CorsConfigurationSource corsConfigurationSource(
@@ -101,7 +104,8 @@ public class SecurityConfig {
                 .forEach(origins::add);
 
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(origins);
+        // Patterns, so a dev entry such as http://localhost:* (any port) works; exact origins match as before.
+        config.setAllowedOriginPatterns(origins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With"));
         config.setAllowCredentials(true);

@@ -16,6 +16,7 @@ import Orders from "./pages/Orders";
 import OrderDetail from "./pages/OrderDetail";
 import Wishlist from "./pages/Wishlist";
 import Account from "./pages/Account";
+import CoachAI from "./pages/CoachAI";
 
 function App() {
     return (
@@ -37,6 +38,7 @@ function App() {
                     <Route path="/orders" element={<Orders />} />
                     <Route path="/orders/:id" element={<OrderDetail />} />
                     <Route path="/wishlist" element={<Wishlist />} />
+                    <Route path="/coach-ai" element={<CoachAI />} />
                     <Route path="/success" element={<CheckOutResultPage success />} />
                     <Route path="/cancel" element={<CheckOutResultPage success={false} />} />
                     <Route path="*" element={<NotFound />} />

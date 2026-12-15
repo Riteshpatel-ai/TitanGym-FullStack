@@ -89,3 +89,7 @@ Product JSON (everywhere a product appears): `{id, name, description, price, ima
 
 - 15-Dec-2026: `lineCount` (number of different products in the order) added to the order summary so the row reads "3 items: Creatine…" for one product and "4 items: Whey… and 2 more" for several (owner-visible nit from the browser check).
 - 15-Dec-2026 merge-gate fixes built: D3 all items (purge uses `processed_checkout.processed_at`, the existing write time; existing Postgres keeps `items_json varchar(20000)` until `ALTER TABLE pending_checkout ALTER COLUMN items_json TYPE text`), `lineCount` = distinct products; React review items 1-6 + LOW + nit. Backend 225 tests, frontend 35 tests.
+
+## Merge with origin/main (15-Dec-2026)
+- D5 (owner, 15-Dec-2026, answer "Convert once x83 (Recommended)") Prices are stored and charged in rupees everywhere. On the next deploy a one-time, recorded step multiplies every existing product price by 83 (it must never run twice); `PriceConverter` x83 display conversion from main is removed. This fixes main's money bug D-005 (catalog x83 vs cart/Stripe raw).
+- D6 (by standard) Keep this branch's wishlist (contract above); port main's wishlist FR-007 (product delete removes wishlist entries) and FR-010 (out-of-stock items stay, marked, cannot be moved to cart). Keep main's Coach AI, restyled to the new design. Keep main's docs/decisions.md as the decision register and add this branch's decisions.

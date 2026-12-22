@@ -1,12 +1,8 @@
 name: Backend-Deploy to AWS EC2
+# Manual only (owner, 14-Dec-2026): merging to main must not deploy. Start it from the Actions tab.
 on:
+  workflow_dispatch:
 
-  push:
-    branches:
-      - main
-    paths:
-      - 'backend/**'
-      - '.github/workflows/backend.yml'
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest

@@ -1,11 +1,8 @@
 name: Frontend-Deploy to S3
+# Manual only (owner, 14-Dec-2026): merging to main must not deploy. Start it from the Actions tab.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/frontend.yml'
+  workflow_dispatch:
+
 jobs:
   deploy:
     runs-on: ubuntu-latest

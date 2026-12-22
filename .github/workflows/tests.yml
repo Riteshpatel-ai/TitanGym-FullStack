@@ -1,0 +1,79 @@
+name: Tests
+# Runs on every pull request and on main. Tests only: it never deploys and uses no repository secrets.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      # EcommerceApplicationTests starts the whole application, so it needs a real PostgreSQL.
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: titangym_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci -d titangym_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+          cache: maven
+      - name: Run all backend tests
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/titangym_ci
+          DB_USERNAME: ci
+          DB_PASSWORD: ci
+          JWT_EXPIRATION: '3600000'
+          STRIPE_SECRET_KEY: not-a-key-tests-never-call-stripe
+        run: |
+          export JWT_SECRET="$(openssl rand -base64 48)"
+          chmod +x mvnw
+          ./mvnw -B -ntp test
+      - name: Prove the tests ran
+        run: |
+          node ../.github/scripts/test-proof.mjs self-test
+          node ../.github/scripts/test-proof.mjs junit target/surefire-reports 248
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Run all frontend tests
+        run: npm test -- --watchAll=false --json --outputFile=test-results.json
+      - name: Prove the tests ran
+        run: |
+          node ../.github/scripts/test-proof.mjs self-test
+          node ../.github/scripts/test-proof.mjs jest test-results.json 47
+      - run: npm run build
